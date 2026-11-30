@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:where(:root:not([data-theme]), :root:not([data-theme]) *) {
+      @slot;
+    }
+  }
+}
+
+/* DESIGN.md tokens. Its spacing list is already Tailwind's native 4px grid
+   (p-4 = 16px); redefining --spacing-4 as 4px would break that scale. */
+@theme {
+  --color-paper-white: #fafafa;
+  --color-pure-white: #ffffff;
+  --color-hairline: #ebebeb;
+  --color-ash: #c9c9c9;
+  --color-smoke: #a8a8a8;
+  --color-graphite: #8f8f8f;
+  --color-slate: #7d7d7d;
+  --color-stone: #666666;
+  --color-charcoal: #4d4d4d;
+  --color-obsidian: #171717;
+  --color-carbon: #000000;
+  --color-terminal-green: #297a3a;
+
+  --text-eyebrow: 11px;
+  --text-eyebrow--line-height: 1.5;
+  --text-eyebrow--letter-spacing: 0.071em;
+  --text-caption: 13px;
+  --text-caption--line-height: 1.54;
+  --text-heading: 30px;
+  --text-heading--line-height: 1.1;
+  --text-heading--letter-spacing: -1.5px;
+  --text-heading-lg: 56px;
+  --text-heading-lg--line-height: 1;
+  --text-heading-lg--letter-spacing: -3.36px;
+  --text-display: 64px;
+  --text-display--line-height: 1;
+  --text-display--letter-spacing: -3.84px;
+
+  --font-weight-w450: 450;
+  --radius-nav: 2px;
+  --radius-card: 6px;
+  --radius-button: 6px;
+}
+
+/* Semantic tokens: components use these so both themes stay in step. */
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-body: var(--ink-body);
+  --color-ink-muted: var(--ink-muted);
+  --color-line: var(--line);
+  --color-success: var(--success);
+  --shadow-ring: 0 0 0 1px var(--line);
+  --shadow-card: 0 0 0 1px var(--ring), 0 0 0 2px var(--canvas);
+  /* Named families first: next/font appends an Arial fallback to each variable,
+     and Geist Fallback would capture Arabic glyphs before the Arabic font. */
+  --font-sans: "Geist", "IBM Plex Sans Arabic", var(--font-geist-sans), var(--font-arabic), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono", "IBM Plex Sans Arabic", var(--font-geist-mono), var(--font-arabic), ui-monospace, monospace;
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #fafafa;
+  --surface: #ffffff;
+  --ink: #171717;
+  --ink-body: #4d4d4d;
+  --ink-muted: #666666;
+  --line: #ebebeb;
+  --ring: rgb(0 0 0 / 0.08);
+  --success: #297a3a;
+
+  @variant dark {
+    color-scheme: dark;
+    --canvas: #0a0a0a;
+    --surface: #171717;
+    --ink: #fafafa;
+    --ink-body: #c9c9c9;
+    --ink-muted: #a8a8a8;
+    --line: #2e2e2e;
+    --ring: rgb(255 255 255 / 0.1);
+    --success: #62c073;
+  }
+}
+
+@layer base {
+  html {
+    background: var(--canvas);
+    color: var(--ink);
+    font-feature-settings: "calt" 0, "rlig", "ss11";
+  }
+
+  /* Arabic is cursive: tracking breaks joins, and "calt" 0 drops contextual forms. */
+  html:lang(ar) {
+    font-feature-settings: normal;
+  }
+
+  html:lang(ar) * {
+    letter-spacing: 0 !important;
+  }
+
+  html:lang(ar) :is(h1, h2, h3) {
+    line-height: 1.25 !important;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+}

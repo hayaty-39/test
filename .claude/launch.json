@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "skillmap",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "skillMap", "run", "start", "--", "-p", "3217"],
+      "port": 3217
+    }
+  ]
+}
