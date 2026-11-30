@@ -57,6 +57,11 @@
   --color-ink-muted: var(--ink-muted);
   --color-line: var(--line);
   --color-success: var(--success);
+  --color-danger: var(--danger);
+  /* PRD 3.1 availability signals: the only status colors in the system. */
+  --color-status-available: #2f9e44;
+  --color-status-help: #f0b400;
+  --color-status-busy: #e03131;
   --shadow-ring: 0 0 0 1px var(--line);
   --shadow-card: 0 0 0 1px var(--ring), 0 0 0 2px var(--canvas);
   /* Named families first: next/font appends an Arial fallback to each variable,
@@ -75,6 +80,7 @@
   --line: #ebebeb;
   --ring: rgb(0 0 0 / 0.08);
   --success: #297a3a;
+  --danger: #c01c28;
 
   @variant dark {
     color-scheme: dark;
@@ -86,6 +92,7 @@
     --line: #2e2e2e;
     --ring: rgb(255 255 255 / 0.1);
     --success: #62c073;
+    --danger: #ff6b6b;
   }
 }
 
@@ -103,6 +110,11 @@
 
   html:lang(ar) * {
     letter-spacing: 0 !important;
+  }
+
+  /* Arabic has no monospace face here; keep only the normal-width space. */
+  html:lang(ar) .font-mono {
+    font-family: "Geist", "IBM Plex Sans Arabic", sans-serif !important;
   }
 
   html:lang(ar) :is(h1, h2, h3) {

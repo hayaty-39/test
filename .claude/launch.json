@@ -4,7 +4,7 @@
     {
       "name": "skillmap",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["--prefix", "skillMap", "run", "start", "--", "-p", "3217"],
+      "runtimeArgs": ["run", "start", "--", "-p", "3217"],
       "port": 3217
     }
   ]

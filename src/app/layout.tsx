@@ -4,6 +4,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { Navbar } from "@/components/navbar";
 import { getI18n } from "@/i18n/server";
+import { getUser } from "@/lib/auth";
 import { parseTheme, THEME_COOKIE } from "@/lib/preferences";
 import "./globals.css";
 
@@ -23,6 +24,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const { locale, dir, t } = await getI18n();
   const theme = parseTheme((await cookies()).get(THEME_COOKIE)?.value);
+  const user = await getUser();
 
   return (
     <html
@@ -32,7 +34,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       className={`${sans.variable} ${mono.variable} ${arabic.variable}`}
     >
       <body className="min-h-dvh font-sans text-base antialiased">
-        <Navbar locale={locale} t={t} />
+        <Navbar locale={locale} t={t} signedIn={Boolean(user)} />
         {children}
       </body>
     </html>
