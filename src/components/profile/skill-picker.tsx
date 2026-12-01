@@ -57,6 +57,8 @@ export function SkillPicker({ type, catalog, skills, onChange, t }: Props) {
       )}
       <select
         aria-label={`${t.addSkill} ${t[type]}`}
+        data-mascot-step={type === "offered" ? "2" : undefined}
+        data-mascot-hint={t.mascot[type]}
         value=""
         disabled={chosen.length >= 20 || available.length === 0}
         onChange={(event) =>

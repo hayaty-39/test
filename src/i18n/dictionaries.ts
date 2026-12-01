@@ -83,6 +83,14 @@ const en = {
     confirmBody: "This cannot be undone.",
     confirmYes: "Delete for good",
     confirmNo: "Keep it",
+    mascot: {
+      name: "Your full name, as your teammates know you.",
+      role: "One short line, for example: Frontend developer.",
+      offered: "Pick a skill you can offer from the list, then set your level.",
+      needed: "Pick the skills you are looking for in teammates.",
+      save: "Save to appear on the talent map.",
+      edit: "Update your skills, interests and availability here.",
+    },
     loadError: "We could not load your profile.",
     retry: "Try again",
     errors: {
@@ -123,6 +131,13 @@ const en = {
     noMatchTitle: "No members match",
     noMatchBody: "Try fewer filters or a shorter search.",
     retry: "Try again",
+    mascot: {
+      pulse: "Team pulse: the most common and rarest skills. Tap one to search for it.",
+      search: "Type a name, specialty, skill or interest: results update instantly.",
+      filters: "Combine specialty, category, level and availability to narrow the list.",
+      zero: "Nothing matched twice in a row. Reset all filters in one click?",
+      reset: "Reset filters",
+    },
     pulse: {
       title: "Team pulse",
       live: "Live",
@@ -230,6 +245,14 @@ const ar: Dictionary = {
     confirmBody: "لا يمكن التراجع عن هذا.",
     confirmYes: "حذف نهائي",
     confirmNo: "إبقاء الملف",
+    mascot: {
+      name: "اسمك الكامل كما يعرفه زملاؤك.",
+      role: "سطر قصير، مثل: مطوّر واجهات.",
+      offered: "اختر من القائمة مهارة تقدّمها، ثم حدّد مستواك.",
+      needed: "اختر المهارات التي تبحث عنها لدى زملائك.",
+      save: "احفظ لتظهر على خريطة المواهب.",
+      edit: "حدّث مهاراتك واهتماماتك وحالة توفّرك من هنا.",
+    },
     loadError: "تعذّر تحميل ملفك.",
     retry: "إعادة المحاولة",
     errors: {
@@ -270,6 +293,13 @@ const ar: Dictionary = {
     noMatchTitle: "لا يوجد أعضاء مطابقون",
     noMatchBody: "جرّب عوامل تصفية أقل أو بحثًا أقصر.",
     retry: "إعادة المحاولة",
+    mascot: {
+      pulse: "نبض الفريق: المهارات الأكثر انتشارًا والأندر. اضغط على أي مهارة للبحث عنها.",
+      search: "اكتب اسمًا أو تخصصًا أو مهارة أو اهتمامًا: تتحدّث النتائج فورًا.",
+      filters: "اجمع التخصص والفئة والمستوى والتوفر لتضييق القائمة.",
+      zero: "لا نتائج مرتين متتاليتين. هل نعيد ضبط كل التصفية بنقرة واحدة؟",
+      reset: "إعادة ضبط التصفية",
+    },
     pulse: {
       title: "نبض الفريق",
       live: "مباشر",

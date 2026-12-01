@@ -70,7 +70,8 @@ export async function saveProfile(payload: unknown): Promise<Result> {
   await pruneAvatars(supabase, user.id, fields.avatar_url);
 
   revalidatePath("/profile", "layout");
-  redirect("/profile");
+  // The flag lets the profile page celebrate a confirmed save (VOIDY's green aura).
+  redirect("/profile?saved=1");
 }
 
 export async function deleteProfile(): Promise<Result> {

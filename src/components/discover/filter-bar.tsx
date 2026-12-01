@@ -42,11 +42,19 @@ export function FilterBar({ filters, onChange, onClear, specialties, categories,
           placeholder={t.search}
           autoComplete="off"
           enterKeyHint="search"
+          data-mascot-step="2"
+          data-mascot-hint={t.mascot.search}
           className={`${inputClass} h-11 ps-9`}
         />
       </label>
 
-      <div role="group" aria-label={t.filters} className="flex flex-wrap items-center gap-2">
+      <div
+        role="group"
+        aria-label={t.filters}
+        data-mascot-step="3"
+        data-mascot-hint={t.mascot.filters}
+        className="flex flex-wrap items-center gap-2"
+      >
         <Select
           label={t.specialty}
           value={filters.role}

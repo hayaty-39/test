@@ -78,6 +78,8 @@ export function ProfileForm({ userId, profile, catalog, t }: Props) {
           dir="auto"
           maxLength={120}
           autoComplete="name"
+          data-mascot-step="1"
+          data-mascot-hint={t.mascot.name}
           value={form.full_name}
           onChange={(event) => set("full_name", event.target.value)}
           className={inputClass}
@@ -88,6 +90,7 @@ export function ProfileForm({ userId, profile, catalog, t }: Props) {
           required
           dir="auto"
           maxLength={80}
+          data-mascot-hint={t.mascot.role}
           value={form.role}
           onChange={(event) => set("role", event.target.value)}
           className={inputClass}
@@ -145,7 +148,12 @@ export function ProfileForm({ userId, profile, catalog, t }: Props) {
         </p>
       )}
       <div className="flex gap-3">
-        <button disabled={pending} className={buttonClass.primary}>
+        <button
+          disabled={pending}
+          data-mascot-step="3"
+          data-mascot-hint={t.mascot.save}
+          className={buttonClass.primary}
+        >
           {pending ? t.saving : t.save}
         </button>
         {profile && (

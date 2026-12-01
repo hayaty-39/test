@@ -15,7 +15,13 @@ const EDGE = 8;
 export function MascotHUD() {
   const {
     t, mode, setMode, hudOpen, setHudOpen, isSnoozed, snoozeUntil, snooze, wake, comfortMode, setComfortMode,
+    tourAvailable, refreshTour, startTour, pendingHint, revealPendingHint, telemetry, inFlow,
   } = useMascot();
+
+  // The view may have changed since the last scan (content streamed in, filters applied).
+  useEffect(() => {
+    if (hudOpen) refreshTour();
+  }, [hudOpen, refreshTour]);
   const reduced = useReducedMotion();
   const panelRef = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<{ left: number; top: number; below: boolean } | null>(null);
@@ -118,6 +124,20 @@ export function MascotHUD() {
             <p className="font-mono text-[10px] text-ink-muted">{t.shortcuts}</p>
           </header>
 
+          {pendingHint && (
+            <div className="flex items-center gap-3 rounded-button px-3 py-2 shadow-ring">
+              <span aria-hidden className="size-2 shrink-0 rounded-full bg-status-help" />
+              <span className="flex-1 text-sm">{t.pending}</span>
+              <button
+                type="button"
+                onClick={revealPendingHint}
+                className="inline-flex h-8 cursor-pointer items-center rounded-button bg-ink px-3 text-caption text-canvas hover:opacity-85"
+              >
+                {t.showTip}
+              </button>
+            </div>
+          )}
+
           <section className="grid gap-2">
             <p id="voidy-modes-label" className="font-mono text-eyebrow uppercase text-ink-body">
               {t.modes}
@@ -186,17 +206,26 @@ export function MascotHUD() {
               </span>
             </button>
 
-            {/* Wired to the context scanner in Phase 2. */}
             <button
               type="button"
-              disabled
-              className="flex h-10 cursor-not-allowed items-center gap-3 rounded-button px-3 text-sm text-ink-muted"
+              onClick={startTour}
+              disabled={!tourAvailable}
+              className="flex h-10 cursor-pointer items-center gap-3 rounded-button px-3 text-sm text-ink hover:bg-canvas disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent"
             >
               <LifeBuoy aria-hidden size={16} />
               <span className="flex-1 text-start">{t.sos}</span>
-              <span className="font-mono text-eyebrow uppercase">{t.soon}</span>
+              {!tourAvailable && <span className="sr-only">{t.sosEmpty}</span>}
             </button>
           </div>
+
+          {/* Live proof that the radar runs locally: counts only, nothing leaves the tab. */}
+          <footer className="grid gap-1 border-t border-line pt-3">
+            <p className="font-mono text-eyebrow uppercase text-ink-body">{t.session}</p>
+            <p aria-live="polite" className="font-mono text-[11px] text-ink-muted tabular-nums">
+              {t.telemetry(telemetry.hesitations, telemetry.rageClicks, telemetry.zeroResults)}
+            </p>
+            {inFlow && <p className="font-mono text-[11px] text-success">{t.flow}</p>}
+          </footer>
         </motion.div>
       )}
     </AnimatePresence>

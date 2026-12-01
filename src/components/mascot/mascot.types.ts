@@ -33,8 +33,40 @@ export type MascotStorage = {
 };
 
 /** Friction counted for this session only; never leaves the browser. */
-export type MascotTelemetry = { hesitations: number; rageClicks: number };
+export type MascotTelemetry = { hesitations: number; rageClicks: number; zeroResults: number };
 export type FrictionKind = keyof MascotTelemetry;
+export const EMPTY_TELEMETRY: MascotTelemetry = { hesitations: 0, rageClicks: 0, zeroResults: 0 };
+
+/** One highlighted element with its 1-line explanation and optional 1-click fix. */
+export type SpotStep = {
+  target: Element;
+  text: string;
+  action?: string;
+  actionLabel?: string;
+};
+
+export type Spotlight = {
+  /** "hint": proactive nudge (amber). "tour": SOS walk-through (blue). */
+  kind: "hint" | "tour";
+  steps: SpotStep[];
+  index: number;
+  /** Anti-repetition key for hints. */
+  hintId?: string;
+};
+
+/** Declarative attributes host pages use to talk to VOIDY. */
+export const ATTR = {
+  step: "data-mascot-step",
+  hint: "data-mascot-hint",
+  hintId: "data-mascot-hint-id",
+  action: "data-mascot-action",
+  actionLabel: "data-mascot-action-label",
+  /** Hint shown after repeated empty results; put it on the filters container. */
+  zeroHint: "data-mascot-zero-hint",
+} as const;
+
+export const MASCOT_CELEBRATE_EVENT = "mascot-celebrate";
+export const MASCOT_RESULTS_EVENT = "mascot-results";
 
 export const STORAGE_KEY = "voidy:v1";
 export const SNOOZE_MS = 15 * 60 * 1000;

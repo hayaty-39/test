@@ -1,5 +1,6 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import {
   createContext,
   useCallback,
@@ -10,9 +11,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { closestHint, hintIdOf, isVisible, scanTour, stepFrom } from "./contextScanner";
+import { RADAR } from "./mascot.config";
 import { MASCOT_STRINGS, type MascotStrings } from "./mascot.strings";
 import {
+  ATTR,
   DEFAULT_STORAGE,
+  EMPTY_TELEMETRY,
+  MASCOT_CELEBRATE_EVENT,
   MAX_DISMISSED_HINTS,
   SNOOZE_MS,
   STORAGE_KEY,
@@ -23,9 +29,16 @@ import {
   type MascotState,
   type MascotStorage,
   type MascotTelemetry,
+  type SpotStep,
+  type Spotlight,
 } from "./mascot.types";
 import { MascotAvatar } from "./MascotAvatar";
 import { MascotHUD } from "./MascotHUD";
+import { SpatialSpotlight } from "./SpatialSpotlight";
+import { useBehavioralRadar } from "./useBehavioralRadar";
+import { dispatchMascotAction } from "./useMascotAction";
+
+type Pending = { step: SpotStep; hintId: string };
 
 type MascotContextValue = {
   t: MascotStrings;
@@ -41,14 +54,28 @@ type MascotContextValue = {
   setHudOpen: (open: boolean) => void;
   /** The state actually drawn: silent mode and snooze both mean sleeping. */
   state: MascotState;
-  /** Shows a state for a while, then returns to idle (used by Phase 2 triggers). */
+  /** Shows a state for a while (0 = until changed), then returns to idle. */
   express: (state: MascotState, durationMs?: number) => void;
   hasSeenHint: (id: string) => boolean;
   dismissHint: (id: string) => void;
   telemetry: MascotTelemetry;
   recordFriction: (kind: FrictionKind) => void;
+  inFlow: boolean;
   initialPosition: MascotPosition | null;
   savePosition: (position: MascotPosition) => void;
+  spotlight: Spotlight | null;
+  nextStep: () => void;
+  /** `seen` marks a hint as viewed so it never comes back. */
+  closeSpotlight: (seen?: boolean) => void;
+  runStepAction: (step: SpotStep) => void;
+  tourAvailable: boolean;
+  refreshTour: () => void;
+  startTour: () => void;
+  /** Discreet mode keeps a tip here until the user asks for it. */
+  pendingHint: Pending | null;
+  revealPendingHint: () => void;
+  /** Green aura and micro-jump, e.g. after a successful Supabase save. */
+  triggerMascotCelebrate: () => void;
 };
 
 const MascotContext = createContext<MascotContextValue | null>(null);
@@ -57,6 +84,11 @@ export function useMascot() {
   const value = useContext(MascotContext);
   if (!value) throw new Error("useMascot must be used inside <MascotProvider>");
   return value;
+}
+
+/** Celebrates from anywhere, including code outside React (e.g. after an insert). */
+export function triggerMascotCelebrate() {
+  window.dispatchEvent(new Event(MASCOT_CELEBRATE_EVENT));
 }
 
 function writeStorage(value: MascotStorage) {
@@ -72,14 +104,20 @@ type Props = { locale: "ar" | "en"; children: ReactNode };
 /** The single integration point: wrap the app once and VOIDY floats above it. */
 export function MascotProvider({ locale, children }: Props) {
   const t = MASCOT_STRINGS[locale];
+  const pathname = usePathname();
   const [stored, setStored] = useState<MascotStorage>(DEFAULT_STORAGE);
   const [loaded, setLoaded] = useState(false);
   const [hudOpen, setHudOpen] = useState(false);
   const [expression, setExpression] = useState<MascotState>("idle");
-  const [telemetry, setTelemetry] = useState<MascotTelemetry>({ hesitations: 0, rageClicks: 0 });
+  const [telemetry, setTelemetry] = useState<MascotTelemetry>(EMPTY_TELEMETRY);
   const [now, setNow] = useState(() => Date.now());
   const [announcement, setAnnouncement] = useState("");
+  const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
+  const [pendingHint, setPendingHint] = useState<Pending | null>(null);
+  const [inFlow, setInFlow] = useState(false);
+  const [tourAvailable, setTourAvailable] = useState(false);
   const expressionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const lastHintClosed = useRef(0);
 
   // Storage is read after mount so server and client render the same markup.
   useEffect(() => {
@@ -121,20 +159,36 @@ export function MascotProvider({ locale, children }: Props) {
     return () => document.body.classList.remove("mascot-a11y-mode");
   }, [stored.comfortMode]);
 
+  const express = useCallback((state: MascotState, durationMs = 2400) => {
+    clearTimeout(expressionTimer.current);
+    setExpression(state);
+    if (state !== "idle" && durationMs > 0) {
+      expressionTimer.current = setTimeout(() => setExpression("idle"), durationMs);
+    }
+  }, []);
+  useEffect(() => () => clearTimeout(expressionTimer.current), []);
+
   const setMode = useCallback(
     (mode: InterventionLevel) => {
       update({ mode });
       setAnnouncement(t.announce.mode(t.mode[mode]));
+      // Leaving discreet mode drops its waiting tip; silent mode drops everything.
+      if (mode !== "discret") setPendingHint(null);
+      if (mode === "silencieux") setSpotlight(null);
+      express("idle");
     },
-    [update, t],
+    [update, t, express],
   );
 
   const snooze = useCallback(() => {
     const until = Date.now() + SNOOZE_MS;
     setNow(Date.now());
     update({ snoozeUntil: until });
+    setSpotlight(null);
+    setPendingHint(null);
+    express("idle");
     setAnnouncement(t.announce.snoozed);
-  }, [update, t]);
+  }, [update, t, express]);
 
   const wake = useCallback(() => {
     update({ snoozeUntil: null });
@@ -148,13 +202,6 @@ export function MascotProvider({ locale, children }: Props) {
     },
     [update, t],
   );
-
-  const express = useCallback((state: MascotState, durationMs = 2400) => {
-    clearTimeout(expressionTimer.current);
-    setExpression(state);
-    if (state !== "idle") expressionTimer.current = setTimeout(() => setExpression("idle"), durationMs);
-  }, []);
-  useEffect(() => () => clearTimeout(expressionTimer.current), []);
 
   const dismissedSet = useMemo(() => new Set(stored.dismissedHints), [stored.dismissedHints]);
   const hasSeenHint = useCallback((id: string) => dismissedSet.has(id), [dismissedSet]);
@@ -176,7 +223,152 @@ export function MascotProvider({ locale, children }: Props) {
 
   const savePosition = useCallback((position: MascotPosition) => update({ position }), [update]);
 
-  // Keyboard ergonomics: Alt+M toggles the HUD anywhere; Escape only acts when VOIDY has something open.
+  // ───────────────────────── Spotlight ─────────────────────────
+
+  const spotlightRef = useRef(spotlight);
+  spotlightRef.current = spotlight;
+
+  const closeSpotlight = useCallback(
+    (seen = true) => {
+      const current = spotlightRef.current;
+      if (!current) return;
+      if (current.kind === "hint") {
+        lastHintClosed.current = Date.now();
+        if (seen && current.hintId) dismissHint(current.hintId);
+      }
+      setSpotlight(null);
+      express("idle");
+    },
+    [dismissHint, express],
+  );
+
+  const nextStep = useCallback(
+    () => setSpotlight((s) => (s && s.index < s.steps.length - 1 ? { ...s, index: s.index + 1 } : s)),
+    [],
+  );
+
+  const runStepAction = useCallback(
+    (step: SpotStep) => {
+      if (step.action) dispatchMascotAction(step.action);
+      closeSpotlight(true);
+    },
+    [closeSpotlight],
+  );
+
+  const refreshTour = useCallback(() => setTourAvailable(scanTour(t).length > 0), [t]);
+
+  const startTour = useCallback(() => {
+    const steps = scanTour(t);
+    setHudOpen(false);
+    if (!steps.length) {
+      setAnnouncement(t.sosEmpty);
+      return;
+    }
+    setPendingHint(null);
+    setSpotlight({ kind: "tour", steps, index: 0 });
+    express("thinking", 0);
+  }, [t, express]);
+
+  // ─────────────────────── Proactive hints ───────────────────────
+  // Every gate lives here: mode, snooze, flow, cooldown, anti-repetition.
+
+  const gate = useRef({ mode: stored.mode, isSnoozed, inFlow, hasSeenHint });
+  gate.current = { mode: stored.mode, isSnoozed, inFlow, hasSeenHint };
+
+  const offerHint = useCallback(
+    (step: SpotStep | null, hintId: string) => {
+      const g = gate.current;
+      if (!step || g.hasSeenHint(hintId)) return;
+      if (g.mode === "silencieux" || g.isSnoozed || g.inFlow) return;
+      if (spotlightRef.current || Date.now() - lastHintClosed.current < RADAR.hintCooldownMs) return;
+      if (g.mode === "discret") {
+        // Glow amber and wait to be asked.
+        setPendingHint({ step, hintId });
+        express("pointing", 0);
+        return;
+      }
+      setHudOpen(false);
+      setSpotlight({ kind: "hint", steps: [step], index: 0, hintId });
+      express("pointing", 0);
+    },
+    [express],
+  );
+
+  const pendingRef = useRef(pendingHint);
+  pendingRef.current = pendingHint;
+  const revealPendingHint = useCallback(() => {
+    const pending = pendingRef.current;
+    setPendingHint(null);
+    setHudOpen(false);
+    if (pending?.step.target.isConnected) {
+      setSpotlight({ kind: "hint", steps: [pending.step], index: 0, hintId: pending.hintId });
+    } else {
+      express("idle");
+    }
+  }, [express]);
+
+  const offerFromElement = useCallback(
+    (host: Element | null) => {
+      if (!host) return false;
+      const step = stepFrom(host);
+      if (step) offerHint(step, hintIdOf(host, step.text));
+      return Boolean(step);
+    },
+    [offerHint],
+  );
+
+  useBehavioralRadar({
+    onHesitation: (field) => {
+      recordFriction("hesitations");
+      if (!offerFromElement(closestHint(field))) express("thinking", 1800);
+    },
+    onRageClick: (target, disabled) => {
+      recordFriction("rageClicks");
+      if (offerFromElement(closestHint(target))) return;
+      const control = disabled ? target.closest(":disabled, [aria-disabled='true']") : null;
+      if (control && isVisible(control)) {
+        offerHint({ target: control, text: t.rageDisabled }, `${window.location.pathname}::disabled::${control.id || control.tagName}`);
+      } else {
+        express("thinking", 1600);
+      }
+    },
+    onZeroResultsLoop: () => {
+      recordFriction("zeroResults");
+      const host = [...document.querySelectorAll(`[${ATTR.zeroHint}]`)].find(isVisible);
+      if (!host) return;
+      const step = stepFrom(host, host.getAttribute(ATTR.zeroHint) || t.zeroResults);
+      if (step) offerHint(step, `${window.location.pathname}::zero-results`);
+    },
+    onFlow: setInFlow,
+  });
+
+  // ───────────────────── Celebration (Supabase saves) ─────────────────────
+
+  const celebrate = useCallback(() => {
+    setAnnouncement(t.announce.saved);
+    const g = gate.current;
+    // Silent and snoozed mean zero animation; the announcement is enough.
+    if (g.mode === "silencieux" || g.isSnoozed || spotlightRef.current) return;
+    express("celebrating", 1400);
+  }, [t, express]);
+
+  useEffect(() => {
+    window.addEventListener(MASCOT_CELEBRATE_EVENT, celebrate);
+    return () => window.removeEventListener(MASCOT_CELEBRATE_EVENT, celebrate);
+  }, [celebrate]);
+
+  // ───────────────────── Context scanner (route changes) ─────────────────────
+
+  useEffect(() => {
+    // Targets from the previous view are gone; start clean and rescan once it renders.
+    setSpotlight((s) => (s ? null : s));
+    setPendingHint(null);
+    setExpression((e) => (e === "pointing" || e === "thinking" ? "idle" : e));
+    const timer = setTimeout(refreshTour, 600);
+    return () => clearTimeout(timer);
+  }, [pathname, refreshTour]);
+
+  // Keyboard ergonomics: Alt+M toggles the HUD anywhere; Escape closes whatever VOIDY has open.
   const hudOpenRef = useRef(hudOpen);
   hudOpenRef.current = hudOpen;
   useEffect(() => {
@@ -185,13 +377,14 @@ export function MascotProvider({ locale, children }: Props) {
       if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyM") {
         event.preventDefault();
         setHudOpen((open) => !open);
-      } else if (event.key === "Escape" && hudOpenRef.current) {
-        setHudOpen(false);
+      } else if (event.key === "Escape") {
+        if (spotlightRef.current) closeSpotlight(true);
+        else if (hudOpenRef.current) setHudOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [closeSpotlight]);
 
   const state: MascotState = stored.mode === "silencieux" || isSnoozed ? "sleeping" : expression;
 
@@ -214,12 +407,25 @@ export function MascotProvider({ locale, children }: Props) {
       dismissHint,
       telemetry,
       recordFriction,
+      inFlow,
       initialPosition: stored.position,
       savePosition,
+      spotlight,
+      nextStep,
+      closeSpotlight,
+      runStepAction,
+      tourAvailable,
+      refreshTour,
+      startTour,
+      pendingHint,
+      revealPendingHint,
+      triggerMascotCelebrate: celebrate,
     }),
     [
       t, stored, setMode, isSnoozed, snooze, wake, setComfortMode, hudOpen, state, express,
-      hasSeenHint, dismissHint, telemetry, recordFriction, savePosition,
+      hasSeenHint, dismissHint, telemetry, recordFriction, inFlow, savePosition, spotlight, nextStep,
+      closeSpotlight, runStepAction, tourAvailable, refreshTour, startTour, pendingHint, revealPendingHint,
+      celebrate,
     ],
   );
 
@@ -228,6 +434,7 @@ export function MascotProvider({ locale, children }: Props) {
       {children}
       {loaded && (
         <div role="region" aria-label={t.name} lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>
+          <SpatialSpotlight />
           <MascotAvatar />
           <MascotHUD />
           <p aria-live="polite" className="sr-only">

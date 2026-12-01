@@ -2,7 +2,9 @@
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { reportMascotResults } from "@/components/mascot/useBehavioralRadar";
+import { useMascotAction } from "@/components/mascot/useMascotAction";
 import { buttonClass } from "@/components/ui/styles";
 import { dictionaries, type Locale } from "@/i18n/dictionaries";
 import { applyFilters, indexMembers, isFiltering, specialties } from "@/lib/discover/filter";
@@ -41,6 +43,15 @@ export function Discovery({ members, categories, selfId, hasProfile, locale }: P
   const clear = useCallback(() => setFilters(EMPTY_FILTERS), []);
   const filtering = isFiltering(filters);
 
+  // VOIDY: one-click reset, and result counts for its zero-result loop detector.
+  useMascotAction("clear-filters", clear);
+  useEffect(() => {
+    if (!filtering) return;
+    // Settled searches only, so each keystroke of a word does not count as a new attempt.
+    const timer = setTimeout(() => reportMascotResults(shown.length), 700);
+    return () => clearTimeout(timer);
+  }, [chosen, filtering, shown.length]);
+
   return (
     <main className="mx-auto grid max-w-[1280px] gap-6 px-4 py-8 sm:px-6 md:py-12 lg:px-12">
       <LiveRefresh />
@@ -59,18 +70,26 @@ export function Discovery({ members, categories, selfId, hasProfile, locale }: P
         </EmptyState>
       ) : (
         <>
-          <PulseBar pulse={pulse} onPickSkill={(query) => update({ query })} t={t.pulse} tp={tp} />
+          <div data-mascot-step="1" data-mascot-hint={t.mascot.pulse}>
+            <PulseBar pulse={pulse} onPickSkill={(query) => update({ query })} t={t.pulse} tp={tp} />
+          </div>
 
-          <FilterBar
-            filters={filters}
-            onChange={update}
-            onClear={filtering ? clear : null}
-            specialties={roles}
-            categories={categories}
-            counter={t.count(shown.length, members.length)}
-            t={t}
-            tp={tp}
-          />
+          <div
+            data-mascot-zero-hint={t.mascot.zero}
+            data-mascot-action="clear-filters"
+            data-mascot-action-label={t.mascot.reset}
+          >
+            <FilterBar
+              filters={filters}
+              onChange={update}
+              onClear={filtering ? clear : null}
+              specialties={roles}
+              categories={categories}
+              counter={t.count(shown.length, members.length)}
+              t={t}
+              tp={tp}
+            />
+          </div>
 
           {shown.length === 0 ? (
             <EmptyState title={t.noMatchTitle} body={t.noMatchBody}>

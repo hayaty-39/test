@@ -247,6 +247,40 @@
 .voidy[data-mode="silencieux"] *,
 .mascot-a11y-mode .voidy * { animation: none !important; transition: none !important; }
 
+/* Spatial spotlight: z-index 9990, under VOIDY (9999). The dim is the hole's
+   huge box-shadow, which is never hit-tested, so the page stays clickable. */
+.voidy-spotlight {
+  position: fixed;
+  inset: 0;
+  z-index: 9990;
+  pointer-events: none;
+  --spot: #f5a623;
+}
+.voidy-spotlight[data-kind="tour"] { --spot: #5aa2ff; }
+
+.voidy-spotlight-hole {
+  position: fixed;
+  top: 0;
+  left: 0;
+  border-radius: 8px;
+  box-shadow: 0 0 0 2px var(--spot), 0 0 0 200vmax rgb(0 0 0 / 0.45);
+  transition: width 160ms ease, height 160ms ease;
+  animation: voidy-dim-in 200ms ease-out;
+}
+
+.voidy-spotlight-card {
+  pointer-events: auto;
+  z-index: 9991;
+  animation: voidy-dim-in 160ms ease-out;
+}
+.voidy-spotlight-dot { background: var(--spot); }
+
+@keyframes voidy-dim-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .voidy-spotlight * { animation: none !important; transition: none !important; }
+}
+
 /* ───────────── Comfort reading (toggled from VOIDY's menu) ─────────────
    Only tokens, outlines and motion change, so grids and card layouts keep
    their geometry. */
