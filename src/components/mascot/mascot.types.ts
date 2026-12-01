@@ -1,0 +1,82 @@
+/** VOIDY's five expressive states. */
+export const MASCOT_STATES = ["idle", "pointing", "thinking", "celebrating", "sleeping"] as const;
+export type MascotState = (typeof MASCOT_STATES)[number];
+
+/** How proactive VOIDY may be. */
+export const INTERVENTION_LEVELS = ["guided", "discret", "silencieux"] as const;
+export type InterventionLevel = (typeof INTERVENTION_LEVELS)[number];
+
+/** Semantic aura around the glowing heart. */
+export type Aura = "calm" | "active" | "nudge" | "success";
+
+export const AURA_BY_STATE: Record<MascotState, Aura> = {
+  idle: "calm",
+  thinking: "active",
+  pointing: "nudge",
+  celebrating: "success",
+  sleeping: "calm",
+};
+
+export type MascotPosition = { x: number; y: number };
+
+/** Everything VOIDY remembers between visits, under one localStorage key. */
+export type MascotStorage = {
+  version: 1;
+  mode: InterventionLevel;
+  /** Epoch ms; VOIDY sleeps until then. */
+  snoozeUntil: number | null;
+  /** Hints the user has seen or dismissed: never shown again. */
+  dismissedHints: string[];
+  comfortMode: boolean;
+  /** Top-left of the avatar in viewport px; null means the default corner. */
+  position: MascotPosition | null;
+};
+
+/** Friction counted for this session only; never leaves the browser. */
+export type MascotTelemetry = { hesitations: number; rageClicks: number };
+export type FrictionKind = keyof MascotTelemetry;
+
+export const STORAGE_KEY = "voidy:v1";
+export const SNOOZE_MS = 15 * 60 * 1000;
+export const MAX_DISMISSED_HINTS = 200;
+/** Gaze radius in px. */
+export const GAZE_RADIUS = 4;
+
+/** Name of the browser event carrying 1-click mascot actions to host pages. */
+export const MASCOT_ACTION_EVENT = "mascot-action";
+
+export const DEFAULT_STORAGE: MascotStorage = {
+  version: 1,
+  mode: "guided",
+  snoozeUntil: null,
+  dismissedHints: [],
+  comfortMode: false,
+  position: null,
+};
+
+/** Accepts only well-formed stored values: anything else falls back to defaults. */
+export function parseStorage(raw: string | null): MascotStorage {
+  if (!raw) return DEFAULT_STORAGE;
+  try {
+    const data = JSON.parse(raw) as Partial<MascotStorage>;
+    if (data?.version !== 1) return DEFAULT_STORAGE;
+    const position =
+      data.position && Number.isFinite(data.position.x) && Number.isFinite(data.position.y)
+        ? { x: data.position.x, y: data.position.y }
+        : null;
+    return {
+      version: 1,
+      mode: INTERVENTION_LEVELS.includes(data.mode as InterventionLevel)
+        ? (data.mode as InterventionLevel)
+        : DEFAULT_STORAGE.mode,
+      snoozeUntil: typeof data.snoozeUntil === "number" && data.snoozeUntil > Date.now() ? data.snoozeUntil : null,
+      dismissedHints: Array.isArray(data.dismissedHints)
+        ? data.dismissedHints.filter((id): id is string => typeof id === "string").slice(-MAX_DISMISSED_HINTS)
+        : [],
+      comfortMode: data.comfortMode === true,
+      position,
+    };
+  } catch {
+    return DEFAULT_STORAGE;
+  }
+}

@@ -126,3 +126,152 @@
     outline-offset: 2px;
   }
 }
+
+/* ───────────────────────── VOIDY companion ─────────────────────────
+   Position and gaze arrive as inline transform / CSS variables, so only
+   compositor-friendly properties animate here. */
+
+.voidy {
+  /* Physical on purpose: drag coordinates are viewport px in both directions. */
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  --eye-x: 0px;
+  --eye-y: 0px;
+  --aura: rgb(255 236 200 / 0.6);
+  --core: #fffaf3;
+  --glow: #ffc27a;
+  will-change: transform;
+}
+
+.voidy[data-aura="active"] { --aura: rgb(96 165 250 / 0.5); --core: #eef6ff; --glow: #5aa2ff; }
+.voidy[data-aura="nudge"] { --aura: rgb(245 176 50 / 0.55); --core: #fff6e0; --glow: #f5a623; }
+.voidy[data-aura="success"] { --aura: rgb(46 196 110 / 0.55); --core: #effff4; --glow: #2ec46e; }
+.voidy[data-mode="discret"] { --aura-strength: 0.6; }
+
+.voidy-button {
+  display: block;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  border-radius: 9999px;
+}
+.voidy[data-dragging] .voidy-button { cursor: grabbing; }
+
+.voidy-figure {
+  position: relative;
+  display: block;
+  width: 72px;
+  height: 94px;
+}
+
+.voidy-aura {
+  position: absolute;
+  inset: 8% -6% 0;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--aura), transparent);
+  opacity: var(--aura-strength, 1);
+  transition: background 400ms ease;
+}
+
+.voidy-float,
+.voidy-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.voidy-heart { fill: var(--core); stroke: var(--glow); stroke-width: 0.8; stroke-opacity: 0.6; transition: fill 300ms ease, stroke 300ms ease; }
+.voidy-halo { fill: var(--glow); opacity: 0.9; transform-origin: 50px 76px; transition: fill 300ms ease; }
+
+.voidy-gaze {
+  transform: translate(var(--eye-x), var(--eye-y));
+  transition: transform 90ms linear;
+}
+
+.voidy-arm-right {
+  transform-origin: 82px 60px;
+  transition: transform 300ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* State faces: one SVG, parts shown per state. */
+.voidy-eyes-closed,
+.voidy-eyes-happy,
+.voidy-thought,
+.voidy-zzz { display: none; }
+
+.voidy[data-state="sleeping"] .voidy-eyes-open,
+.voidy[data-state="celebrating"] .voidy-eyes-open { display: none; }
+.voidy[data-state="sleeping"] .voidy-eyes-closed,
+.voidy[data-state="sleeping"] .voidy-zzz,
+.voidy[data-state="celebrating"] .voidy-eyes-happy,
+.voidy[data-state="thinking"] .voidy-thought { display: inline; }
+
+.voidy[data-state="thinking"] .voidy-gaze { transform: translate(2px, -3px); }
+.voidy[data-state="pointing"] .voidy-arm-right { transform: rotate(160deg); }
+.voidy[data-state="sleeping"] .voidy-halo { opacity: 0.35; }
+.voidy[data-state="sleeping"] .voidy-aura { opacity: 0.4; }
+
+/* Motion: calm by default, never in silent/comfort/reduced-motion. */
+@keyframes voidy-float { 50% { transform: translateY(-3px); } }
+@keyframes voidy-breathe { 50% { transform: scale(1.015, 0.99); } }
+@keyframes voidy-pulse { 50% { opacity: 0.55; transform: scale(0.92); } }
+@keyframes voidy-jump {
+  0%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-10px) scale(0.98, 1.03); }
+  55% { transform: translateY(0) scale(1.03, 0.97); }
+}
+@keyframes voidy-zzz { 50% { transform: translate(1px, -2px); opacity: 0.6; } }
+
+.voidy[data-state="idle"] .voidy-float,
+.voidy[data-state="pointing"] .voidy-float { animation: voidy-float 3.2s ease-in-out infinite; }
+.voidy[data-state="thinking"] .voidy-float { animation: voidy-float 4.8s ease-in-out infinite; }
+.voidy[data-state="sleeping"] .voidy-float { transform-origin: 50% 100%; animation: voidy-breathe 5s ease-in-out infinite; }
+.voidy[data-state="celebrating"] .voidy-float { animation: voidy-jump 640ms cubic-bezier(0.3, 0, 0.3, 1) 2; }
+.voidy-halo { animation: voidy-pulse 2.6s ease-in-out infinite; }
+.voidy-zzz { animation: voidy-zzz 2.4s ease-in-out infinite; }
+.voidy[data-dragging] .voidy-float { animation-play-state: paused; }
+
+.voidy-orb { display: block; width: 40px; height: 40px; }
+.voidy-button:focus-visible { outline-offset: 4px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .voidy *,
+  .voidy-hud { animation: none !important; transition: none !important; }
+}
+.voidy[data-mode="silencieux"] *,
+.mascot-a11y-mode .voidy * { animation: none !important; transition: none !important; }
+
+/* ───────────── Comfort reading (toggled from VOIDY's menu) ─────────────
+   Only tokens, outlines and motion change, so grids and card layouts keep
+   their geometry. */
+
+body.mascot-a11y-mode {
+  --ink-body: color-mix(in srgb, var(--ink) 88%, var(--canvas));
+  --ink-muted: color-mix(in srgb, var(--ink) 74%, var(--canvas));
+  --line: color-mix(in srgb, var(--ink) 42%, var(--canvas));
+  --ring: color-mix(in srgb, var(--ink) 48%, transparent);
+}
+
+body.mascot-a11y-mode :focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--canvas) 70%, transparent);
+}
+
+body.mascot-a11y-mode a:not([class*="rounded"]) { text-decoration: underline; text-underline-offset: 3px; }
+body.mascot-a11y-mode p { line-height: 1.7; }
+
+body.mascot-a11y-mode *,
+body.mascot-a11y-mode *::before,
+body.mascot-a11y-mode *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
