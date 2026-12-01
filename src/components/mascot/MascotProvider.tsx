@@ -11,7 +11,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { closestHint, hintIdOf, isVisible, scanTour, stepFrom } from "./contextScanner";
+import { closestHint, hintIdOf, hostModalOpen, isVisible, scanTour, stepFrom } from "./contextScanner";
 import { RADAR } from "./mascot.config";
 import { MASCOT_STRINGS, type MascotStrings } from "./mascot.strings";
 import {
@@ -281,6 +281,7 @@ export function MascotProvider({ locale, children }: Props) {
       if (!step || g.hasSeenHint(hintId)) return;
       if (g.mode === "silencieux" || g.isSnoozed || g.inFlow) return;
       if (spotlightRef.current || Date.now() - lastHintClosed.current < RADAR.hintCooldownMs) return;
+      if (hostModalOpen()) return;
       if (g.mode === "discret") {
         // Glow amber and wait to be asked.
         setPendingHint({ step, hintId });
@@ -375,6 +376,8 @@ export function MascotProvider({ locale, children }: Props) {
     const onKey = (event: KeyboardEvent) => {
       // event.code is layout-independent, so Alt+M works on Arabic and AZERTY keyboards too.
       if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyM") {
+        // Behind a host modal the menu would open unseen and unreachable.
+        if (hostModalOpen()) return;
         event.preventDefault();
         setHudOpen((open) => !open);
       } else if (event.key === "Escape") {

@@ -65,3 +65,12 @@ export function closestHint(el: Element): Element | null {
   const host = el.closest(`[${ATTR.hint}]`);
   return host && isVisible(host) ? host : null;
 }
+
+/** A host modal (<dialog> opened with showModal) owns the screen: VOIDY stays out of its way. */
+export function hostModalOpen(): boolean {
+  try {
+    return document.querySelector("dialog:modal") !== null;
+  } catch {
+    return document.querySelector("dialog[open]") !== null;
+  }
+}
