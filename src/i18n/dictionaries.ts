@@ -97,9 +97,59 @@ const en = {
       generic: "We could not save your changes. Please try again.",
     },
   },
+  discover: {
+    eyebrow: "Talent directory",
+    title: "Who’s on the map",
+    you: "You",
+    search: "Search by name, specialty, skill or interest",
+    searchLabel: "Search members",
+    filters: "Filters",
+    specialty: "Specialty",
+    anySpecialty: "Any specialty",
+    category: "Skill category",
+    anyCategory: "Any category",
+    level: "Level",
+    anyLevel: "Any level",
+    availability: "Availability",
+    clear: "Clear filters",
+    count: (shown: number, total: number) =>
+      shown === total ? `${total} ${total === 1 ? "member" : "members"}` : `${shown} of ${total} members`,
+    moreSkills: (n: number) => `+${n}`,
+    verified: "Verified skill",
+    offers: "Offers",
+    emptyTitle: "No one is on the map yet",
+    emptyBody: "Profiles appear here as soon as people create them.",
+    emptyCta: "Create your profile",
+    noMatchTitle: "No members match",
+    noMatchBody: "Try fewer filters or a shorter search.",
+    retry: "Try again",
+    pulse: {
+      title: "Team pulse",
+      live: "Live",
+      show: "Show team pulse",
+      hide: "Hide team pulse",
+      top: "Most common skills",
+      rare: "Rare skills",
+      rareHint: "Held by one or two people",
+      noRare: "No rare skills right now.",
+      noSkills: "No skills listed yet.",
+      ready: "Ready to collaborate",
+      readyHint: "Available for a team or open for quick help",
+      filterBy: (skill: string) => `Show members with ${skill}`,
+      people: (n: number) => `${n} ${n === 1 ? "person" : "people"}`,
+    },
+  },
 };
 
 export type Dictionary = typeof en;
+
+/** Arabic counted nouns change form with the number. */
+function arMembers(n: number) {
+  if (n === 1) return "عضو واحد";
+  if (n === 2) return "عضوان";
+  if (n >= 3 && n <= 10) return `${n} أعضاء`;
+  return `${n} عضوًا`;
+}
 
 const ar: Dictionary = {
   description: "اكتشفوا مواهب بعضكم وكوّنوا فرقًا متوازنة.",
@@ -192,6 +242,48 @@ const ar: Dictionary = {
       avatar: "اختر صورة PNG أو JPEG أو WebP حتى 2 ميغابايت.",
       upload: "تعذّر رفع الصورة. أعد المحاولة.",
       generic: "تعذّر حفظ التغييرات. أعد المحاولة.",
+    },
+  },
+  discover: {
+    eyebrow: "دليل المواهب",
+    title: "من على الخريطة",
+    you: "أنت",
+    search: "ابحث بالاسم أو التخصص أو المهارة أو الاهتمام",
+    searchLabel: "البحث في الأعضاء",
+    filters: "عوامل التصفية",
+    specialty: "التخصص",
+    anySpecialty: "كل التخصصات",
+    category: "فئة المهارة",
+    anyCategory: "كل الفئات",
+    level: "المستوى",
+    anyLevel: "كل المستويات",
+    availability: "حالة التوفر",
+    clear: "مسح التصفية",
+    count: (shown: number, total: number) =>
+      shown === total ? arMembers(total) : `${shown} من أصل ${total}`,
+    moreSkills: (n: number) => `+${n}`,
+    verified: "مهارة موثّقة",
+    offers: "يقدّم",
+    emptyTitle: "لا أحد على الخريطة بعد",
+    emptyBody: "تظهر الملفات هنا بمجرد أن ينشئها أصحابها.",
+    emptyCta: "أنشئ ملفك",
+    noMatchTitle: "لا يوجد أعضاء مطابقون",
+    noMatchBody: "جرّب عوامل تصفية أقل أو بحثًا أقصر.",
+    retry: "إعادة المحاولة",
+    pulse: {
+      title: "نبض الفريق",
+      live: "مباشر",
+      show: "إظهار نبض الفريق",
+      hide: "إخفاء نبض الفريق",
+      top: "المهارات الأكثر انتشارًا",
+      rare: "مهارات نادرة",
+      rareHint: "يملكها شخص أو شخصان",
+      noRare: "لا توجد مهارات نادرة حاليًا.",
+      noSkills: "لم تُضف مهارات بعد.",
+      ready: "جاهزون للتعاون",
+      readyHint: "متاحون لفريق أو لمساعدة سريعة",
+      filterBy: (skill: string) => `عرض من يملك ${skill}`,
+      people: (n: number) => (n === 1 ? "شخص واحد" : n === 2 ? "شخصان" : `${n} أشخاص`),
     },
   },
 };
