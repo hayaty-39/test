@@ -1,9 +1,9 @@
 "use client";
 
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { BellOff, Eye, LifeBuoy, Sun } from "lucide-react";
+import { BellOff, Eye, LifeBuoy, RotateCcw, Sun } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
-import { AVATAR_ID, HUD_ID } from "./MascotAvatar";
+import { AVATAR_ID, HUD_ID, VoidyHead } from "./MascotAvatar";
 import { INTERVENTION_LEVELS } from "./mascot.types";
 import { useMascot } from "./MascotProvider";
 
@@ -16,6 +16,7 @@ export function MascotHUD() {
   const {
     t, mode, setMode, hudOpen, setHudOpen, isSnoozed, snoozeUntil, snooze, wake, comfortMode, setComfortMode,
     tourAvailable, refreshTour, startTour, pendingHint, revealPendingHint, telemetry, inFlow,
+    dismissedCount, resetHints,
   } = useMascot();
 
   // The view may have changed since the last scan (content streamed in, filters applied).
@@ -52,7 +53,11 @@ export function MascotHUD() {
       // Wait until the panel is placed: a visibility:hidden element cannot take focus.
       if (!placed || wasOpen.current) return;
       wasOpen.current = true;
-      panelRef.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus({ preventScroll: true });
+      // The primary action when it is available, otherwise the current mode.
+      const first =
+        panelRef.current?.querySelector<HTMLElement>("[data-autofocus]:not(:disabled)") ??
+        panelRef.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+      first?.focus({ preventScroll: true });
       return;
     }
     setPlace(null);
@@ -119,10 +124,27 @@ export function MascotHUD() {
           exit={reduced ? { opacity: 0, transition: { duration: 0 } } : { opacity: 0, scale: 0.98 }}
           transition={{ duration: 0.16, ease: [0.2, 0, 0, 1] }}
         >
-          <header className="flex items-baseline justify-between gap-3">
-            <p className="font-mono text-eyebrow uppercase text-ink">{t.name}</p>
-            <p className="font-mono text-[10px] text-ink-muted">{t.shortcuts}</p>
+          <header className="flex items-center gap-3">
+            <VoidyHead asleep={mode === "silencieux" || isSnoozed} className="size-10 shrink-0" />
+            <div className="grid min-w-0 flex-1">
+              <p className="text-sm font-medium">{t.name}</p>
+              <p className="truncate text-caption text-ink-muted">
+                {isSnoozed ? t.snoozedUntil(wakeTime) : t.statusLine[mode]}
+              </p>
+            </div>
           </header>
+
+          {/* The one thing VOIDY is for comes first. */}
+          <button
+            type="button"
+            data-autofocus
+            onClick={startTour}
+            disabled={!tourAvailable}
+            className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded-button bg-ink px-4 text-sm text-canvas hover:opacity-85 disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-muted disabled:hover:opacity-100"
+          >
+            <LifeBuoy aria-hidden size={16} />
+            {tourAvailable ? t.sos : t.sosEmpty}
+          </button>
 
           {pendingHint && (
             <div className="flex items-center gap-3 rounded-button px-3 py-2 shadow-ring">
@@ -131,96 +153,102 @@ export function MascotHUD() {
               <button
                 type="button"
                 onClick={revealPendingHint}
-                className="inline-flex h-8 cursor-pointer items-center rounded-button bg-ink px-3 text-caption text-canvas hover:opacity-85"
+                className="inline-flex h-8 cursor-pointer items-center rounded-button px-3 text-caption text-ink shadow-ring hover:bg-canvas"
               >
                 {t.showTip}
               </button>
             </div>
           )}
 
-          <section className="grid gap-2">
-            <p id="voidy-modes-label" className="font-mono text-eyebrow uppercase text-ink-body">
-              {t.modes}
-            </p>
-            <div
-              role="radiogroup"
-              aria-labelledby="voidy-modes-label"
-              onKeyDown={onModesKey}
-              className="grid grid-cols-3 gap-1 rounded-button p-1 shadow-ring"
-            >
-              {INTERVENTION_LEVELS.map((level) => {
-                const on = level === mode;
-                return (
-                  <button
-                    key={level}
-                    type="button"
-                    role="radio"
-                    aria-checked={on}
-                    tabIndex={on ? 0 : -1}
-                    data-mode-option={level}
-                    onClick={() => setMode(level)}
-                    className={`h-8 cursor-pointer rounded-[4px] text-caption transition-colors ${
-                      on ? "bg-ink text-canvas" : "text-ink-body hover:text-ink"
-                    }`}
-                  >
-                    {t.mode[level]}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-caption text-ink-muted">{t.modeHint[mode]}</p>
-          </section>
-
-          <div className="grid gap-1">
-            <button
-              type="button"
-              onClick={isSnoozed ? wake : snooze}
-              className="flex h-10 cursor-pointer items-center gap-3 rounded-button px-3 text-sm text-ink hover:bg-canvas"
-            >
-              {isSnoozed ? <Sun aria-hidden size={16} /> : <BellOff aria-hidden size={16} />}
-              <span className="flex-1 text-start">{isSnoozed ? t.wake : t.snooze}</span>
-              {isSnoozed && <span className="font-mono text-eyebrow text-ink-muted">{t.snoozedUntil(wakeTime)}</span>}
-            </button>
-
-            <button
-              type="button"
-              role="switch"
-              aria-checked={comfortMode}
-              onClick={() => setComfortMode(!comfortMode)}
-              className="flex min-h-10 cursor-pointer items-center gap-3 rounded-button px-3 py-2 text-sm text-ink hover:bg-canvas"
-            >
-              <Eye aria-hidden size={16} className="shrink-0" />
-              <span className="grid flex-1 text-start">
-                <span>{t.comfort}</span>
-                <span className="text-caption text-ink-muted">{t.comfortHint}</span>
-              </span>
-              <span
-                aria-hidden
-                className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${comfortMode ? "bg-ink" : "bg-line"}`}
+          <section className="grid gap-3 border-t border-line pt-3">
+            <p className="font-mono text-eyebrow uppercase text-ink-body">{t.settings}</p>
+            <div className="grid gap-2">
+              <p id="voidy-modes-label" className="sr-only">
+                {t.modes}
+              </p>
+              <div
+                role="radiogroup"
+                aria-labelledby="voidy-modes-label"
+                onKeyDown={onModesKey}
+                className="grid grid-cols-3 gap-1 rounded-button p-1 shadow-ring"
               >
-                <span
-                  className={`absolute top-0.5 size-4 rounded-full bg-surface shadow-ring transition-[inset-inline-start] ${
-                    comfortMode ? "start-[18px]" : "start-0.5"
-                  }`}
-                />
-              </span>
-            </button>
+                {INTERVENTION_LEVELS.map((level) => {
+                  const on = level === mode;
+                  return (
+                    <button
+                      key={level}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      tabIndex={on ? 0 : -1}
+                      data-mode-option={level}
+                      onClick={() => setMode(level)}
+                      className={`h-8 cursor-pointer rounded-[4px] text-caption transition-colors ${
+                        on ? "bg-ink text-canvas" : "text-ink-body hover:text-ink"
+                      }`}
+                    >
+                      {t.mode[level]}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-caption text-ink-muted">{t.modeHint[mode]}</p>
+            </div>
 
-            <button
-              type="button"
-              onClick={startTour}
-              disabled={!tourAvailable}
-              className="flex h-10 cursor-pointer items-center gap-3 rounded-button px-3 text-sm text-ink hover:bg-canvas disabled:cursor-not-allowed disabled:text-ink-muted disabled:hover:bg-transparent"
-            >
-              <LifeBuoy aria-hidden size={16} />
-              <span className="flex-1 text-start">{t.sos}</span>
-              {!tourAvailable && <span className="sr-only">{t.sosEmpty}</span>}
-            </button>
-          </div>
+            <div className="-mx-1 grid gap-0.5">
+              <button
+                type="button"
+                onClick={isSnoozed ? wake : snooze}
+                className="flex h-10 cursor-pointer items-center gap-3 rounded-button px-2 text-sm text-ink hover:bg-canvas"
+              >
+                {isSnoozed ? <Sun aria-hidden size={16} /> : <BellOff aria-hidden size={16} />}
+                <span className="flex-1 text-start">{isSnoozed ? t.wake : t.snooze}</span>
+              </button>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={comfortMode}
+                onClick={() => setComfortMode(!comfortMode)}
+                className="flex min-h-10 cursor-pointer items-center gap-3 rounded-button px-2 py-2 text-sm text-ink hover:bg-canvas"
+              >
+                <Eye aria-hidden size={16} className="shrink-0" />
+                <span className="grid flex-1 text-start">
+                  <span>{t.comfort}</span>
+                  <span className="text-caption text-ink-muted">{t.comfortHint}</span>
+                </span>
+                <span
+                  aria-hidden
+                  className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${comfortMode ? "bg-ink" : "bg-line"}`}
+                >
+                  <span
+                    className={`absolute top-0.5 size-4 rounded-full bg-surface shadow-ring transition-[inset-inline-start] ${
+                      comfortMode ? "start-[18px]" : "start-0.5"
+                    }`}
+                  />
+                </span>
+              </button>
+
+              {dismissedCount > 0 && (
+                <button
+                  type="button"
+                  onClick={resetHints}
+                  className="flex h-10 cursor-pointer items-center gap-3 rounded-button px-2 text-sm text-ink hover:bg-canvas"
+                >
+                  <RotateCcw aria-hidden size={16} className="rtl:-scale-x-100" />
+                  <span className="flex-1 text-start">{t.resetTips}</span>
+                  <span className="font-mono text-eyebrow text-ink-muted tabular-nums">{dismissedCount}</span>
+                </button>
+              )}
+            </div>
+          </section>
 
           {/* Live proof that the radar runs locally: counts only, nothing leaves the tab. */}
           <footer className="grid gap-1 border-t border-line pt-3">
-            <p className="font-mono text-eyebrow uppercase text-ink-body">{t.session}</p>
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="font-mono text-eyebrow uppercase text-ink-body">{t.session}</p>
+              <p className="font-mono text-[10px] text-ink-muted">{t.shortcuts}</p>
+            </div>
             <p aria-live="polite" className="font-mono text-[11px] text-ink-muted tabular-nums">
               {t.telemetry(telemetry.hesitations, telemetry.rageClicks, telemetry.zeroResults)}
             </p>

@@ -2,12 +2,16 @@
 
 import { ArrowRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { SPOT_GEOMETRY_EVENT, type Box, type SpotGeometry } from "./mascot.types";
 import { useMascot } from "./MascotProvider";
 
 const PAD = 6;
 const GAP = 10;
 const EDGE = 8;
 const CARD_MAX = 320;
+
+const emit = (geometry: SpotGeometry) =>
+  window.dispatchEvent(new CustomEvent<SpotGeometry>(SPOT_GEOMETRY_EVENT, { detail: geometry }));
 
 /**
  * Dims the viewport (z-index 9990) around one element and pins a 1-line card
@@ -55,6 +59,9 @@ export function SpatialSpotlight() {
       const anchor = rtl ? r.right - width : r.left;
       const left = Math.min(Math.max(anchor, EDGE), vw - width - EDGE);
       card.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+      const holeBox: Box = { left: r.left - PAD, top: r.top - PAD, right: r.right + PAD, bottom: r.bottom + PAD };
+      const cardBox: Box = { left, top, right: left + width, bottom: top + height };
+      emit({ hole: holeBox, card: cardBox });
     };
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(place);
@@ -96,6 +103,7 @@ export function SpatialSpotlight() {
     window.addEventListener("resize", schedule, { passive: true });
     return () => {
       cancelAnimationFrame(frame);
+      emit(null);
       observer.disconnect();
       mutations.disconnect();
       target.removeEventListener("input", acted);
@@ -128,6 +136,8 @@ export function SpatialSpotlight() {
           <p aria-live="polite" dir="auto" className="flex-1 text-sm leading-snug">
             {step.text}
           </p>
+          {/* On the tour's last step "Got it" already closes it: no second close button. */}
+          {!(tour && last) && (
           <button
             type="button"
             onClick={() => closeSpotlight(true)}
@@ -137,6 +147,7 @@ export function SpatialSpotlight() {
           >
             <X aria-hidden size={14} />
           </button>
+          )}
         </div>
 
         {(tour || step.action) && (

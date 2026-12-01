@@ -30,6 +30,8 @@ export type MascotStorage = {
   comfortMode: boolean;
   /** Top-left of the avatar in viewport px; null means the default corner. */
   position: MascotPosition | null;
+  /** The one-time hello has been shown. */
+  greeted: boolean;
 };
 
 /** Friction counted for this session only; never leaves the browser. */
@@ -66,6 +68,11 @@ export const ATTR = {
 } as const;
 
 export const MASCOT_CELEBRATE_EVENT = "mascot-celebrate";
+
+/** Internal: the spotlight's live geometry, so VOIDY can stand beside it. */
+export type Box = { left: number; top: number; right: number; bottom: number };
+export type SpotGeometry = { hole: Box; card: Box } | null;
+export const SPOT_GEOMETRY_EVENT = "voidy:spot-geometry";
 export const MASCOT_RESULTS_EVENT = "mascot-results";
 
 export const STORAGE_KEY = "voidy:v1";
@@ -84,6 +91,7 @@ export const DEFAULT_STORAGE: MascotStorage = {
   dismissedHints: [],
   comfortMode: false,
   position: null,
+  greeted: false,
 };
 
 /** Accepts only well-formed stored values: anything else falls back to defaults. */
@@ -107,6 +115,7 @@ export function parseStorage(raw: string | null): MascotStorage {
         : [],
       comfortMode: data.comfortMode === true,
       position,
+      greeted: data.greeted === true,
     };
   } catch {
     return DEFAULT_STORAGE;

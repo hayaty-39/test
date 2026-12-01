@@ -33,6 +33,7 @@ import {
   type Spotlight,
 } from "./mascot.types";
 import { MascotAvatar } from "./MascotAvatar";
+import { MascotBubble } from "./MascotBubble";
 import { MascotHUD } from "./MascotHUD";
 import { SpatialSpotlight } from "./SpatialSpotlight";
 import { useBehavioralRadar } from "./useBehavioralRadar";
@@ -76,7 +77,15 @@ type MascotContextValue = {
   revealPendingHint: () => void;
   /** Green aura and micro-jump, e.g. after a successful Supabase save. */
   triggerMascotCelebrate: () => void;
+  /** Speech bubble next to VOIDY: the one-time hello, or a short reaction. */
+  bubble: Bubble | null;
+  closeBubble: () => void;
+  /** Lets already-seen tips show again (handy before a demo). */
+  dismissedCount: number;
+  resetHints: () => void;
 };
+
+export type Bubble = { kind: "greet" } | { kind: "toast"; text: string };
 
 const MascotContext = createContext<MascotContextValue | null>(null);
 
@@ -116,6 +125,8 @@ export function MascotProvider({ locale, children }: Props) {
   const [pendingHint, setPendingHint] = useState<Pending | null>(null);
   const [inFlow, setInFlow] = useState(false);
   const [tourAvailable, setTourAvailable] = useState(false);
+  const [bubble, setBubble] = useState<Bubble | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const expressionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const lastHintClosed = useRef(0);
 
@@ -223,10 +234,34 @@ export function MascotProvider({ locale, children }: Props) {
 
   const savePosition = useCallback((position: MascotPosition) => update({ position }), [update]);
 
+  // ───────────────────────── Speech bubble ─────────────────────────
+
+  const showToast = useCallback((text: string) => {
+    clearTimeout(toastTimer.current);
+    setBubble({ kind: "toast", text });
+    toastTimer.current = setTimeout(() => setBubble((b) => (b?.kind === "toast" ? null : b)), 2400);
+  }, []);
+  useEffect(() => () => clearTimeout(toastTimer.current), []);
+
+  const bubbleRef = useRef(bubble);
+  bubbleRef.current = bubble;
+  const closeBubble = useCallback(() => {
+    if (bubbleRef.current?.kind === "greet") update({ greeted: true });
+    setBubble(null);
+  }, [update]);
+
+  const resetHints = useCallback(() => {
+    update({ dismissedHints: [] });
+    lastHintClosed.current = 0;
+    showToast(t.tipsReset);
+  }, [update, showToast, t]);
+
   // ───────────────────────── Spotlight ─────────────────────────
 
   const spotlightRef = useRef(spotlight);
   spotlightRef.current = spotlight;
+  const hudOpenRef = useRef(hudOpen);
+  hudOpenRef.current = hudOpen;
 
   const closeSpotlight = useCallback(
     (seen = true) => {
@@ -265,9 +300,10 @@ export function MascotProvider({ locale, children }: Props) {
       return;
     }
     setPendingHint(null);
+    if (bubbleRef.current) closeBubble();
     setSpotlight({ kind: "tour", steps, index: 0 });
     express("thinking", 0);
-  }, [t, express]);
+  }, [t, express, closeBubble]);
 
   // ─────────────────────── Proactive hints ───────────────────────
   // Every gate lives here: mode, snooze, flow, cooldown, anti-repetition.
@@ -351,7 +387,8 @@ export function MascotProvider({ locale, children }: Props) {
     // Silent and snoozed mean zero animation; the announcement is enough.
     if (g.mode === "silencieux" || g.isSnoozed || spotlightRef.current) return;
     express("celebrating", 1400);
-  }, [t, express]);
+    showToast(t.saved);
+  }, [t, express, showToast]);
 
   useEffect(() => {
     window.addEventListener(MASCOT_CELEBRATE_EVENT, celebrate);
@@ -369,9 +406,23 @@ export function MascotProvider({ locale, children }: Props) {
     return () => clearTimeout(timer);
   }, [pathname, refreshTour]);
 
+  // One-time hello on the first visit, once the page has settled (guided mode only).
+  useEffect(() => {
+    if (!loaded || stored.greeted || stored.mode !== "guided" || isSnoozed) return;
+    const timer = setTimeout(() => {
+      if (spotlightRef.current || hudOpenRef.current || hostModalOpen()) return;
+      setBubble({ kind: "greet" });
+    }, 1400);
+    return () => clearTimeout(timer);
+  }, [loaded, stored.greeted, stored.mode, isSnoozed]);
+
+  // The bubble steps back whenever something more important takes the stage.
+  // Opening the menu also counts as having met VOIDY: its SOS replaces the hello's tour button.
+  useEffect(() => {
+    if (hudOpen || spotlight) closeBubble();
+  }, [hudOpen, spotlight, closeBubble]);
+
   // Keyboard ergonomics: Alt+M toggles the HUD anywhere; Escape closes whatever VOIDY has open.
-  const hudOpenRef = useRef(hudOpen);
-  hudOpenRef.current = hudOpen;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // event.code is layout-independent, so Alt+M works on Arabic and AZERTY keyboards too.
@@ -383,11 +434,12 @@ export function MascotProvider({ locale, children }: Props) {
       } else if (event.key === "Escape") {
         if (spotlightRef.current) closeSpotlight(true);
         else if (hudOpenRef.current) setHudOpen(false);
+        else closeBubble();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeSpotlight]);
+  }, [closeSpotlight, closeBubble]);
 
   const state: MascotState = stored.mode === "silencieux" || isSnoozed ? "sleeping" : expression;
 
@@ -423,12 +475,16 @@ export function MascotProvider({ locale, children }: Props) {
       pendingHint,
       revealPendingHint,
       triggerMascotCelebrate: celebrate,
+      bubble,
+      closeBubble,
+      dismissedCount: stored.dismissedHints.length,
+      resetHints,
     }),
     [
       t, stored, setMode, isSnoozed, snooze, wake, setComfortMode, hudOpen, state, express,
       hasSeenHint, dismissHint, telemetry, recordFriction, inFlow, savePosition, spotlight, nextStep,
       closeSpotlight, runStepAction, tourAvailable, refreshTour, startTour, pendingHint, revealPendingHint,
-      celebrate,
+      celebrate, bubble, closeBubble, resetHints,
     ],
   );
 
@@ -439,6 +495,7 @@ export function MascotProvider({ locale, children }: Props) {
         <div role="region" aria-label={t.name} lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>
           <SpatialSpotlight />
           <MascotAvatar />
+          <MascotBubble />
           <MascotHUD />
           <p aria-live="polite" className="sr-only">
             {announcement}

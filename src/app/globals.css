@@ -139,15 +139,18 @@
   z-index: 9999;
   --eye-x: 0px;
   --eye-y: 0px;
-  --aura: rgb(255 236 200 / 0.6);
+  --lean: 0deg;
+  --aura: rgb(255 228 190 / 0.55);
   --core: #fffaf3;
   --glow: #ffc27a;
   will-change: transform;
 }
+/* Walking to a spotlight, back home, or to the nearest edge after a drop. */
+.voidy[data-traveling] { transition: transform 520ms cubic-bezier(0.34, 1.3, 0.5, 1); }
 
-.voidy[data-aura="active"] { --aura: rgb(96 165 250 / 0.5); --core: #eef6ff; --glow: #5aa2ff; }
-.voidy[data-aura="nudge"] { --aura: rgb(245 176 50 / 0.55); --core: #fff6e0; --glow: #f5a623; }
-.voidy[data-aura="success"] { --aura: rgb(46 196 110 / 0.55); --core: #effff4; --glow: #2ec46e; }
+.voidy[data-aura="active"] { --aura: rgb(96 165 250 / 0.45); --core: #eef6ff; --glow: #5aa2ff; }
+.voidy[data-aura="nudge"] { --aura: rgb(245 176 50 / 0.5); --core: #fff6e0; --glow: #f5a623; }
+.voidy[data-aura="success"] { --aura: rgb(46 196 110 / 0.5); --core: #effff4; --glow: #2ec46e; }
 .voidy[data-mode="discret"] { --aura-strength: 0.6; }
 
 .voidy-button {
@@ -161,20 +164,43 @@
 }
 .voidy[data-dragging] .voidy-button { cursor: grabbing; }
 
+/* Sprite aspect 174 × 300. */
 .voidy-figure {
   position: relative;
   display: block;
-  width: 72px;
-  height: 94px;
+  width: 58px;
+  height: 100px;
+}
+@media (max-width: 640px) {
+  .voidy-figure { width: 46px; height: 79px; }
 }
 
 .voidy-aura {
   position: absolute;
-  inset: 8% -6% 0;
+  inset: 22% -30% 4%;
   border-radius: 50%;
   background: radial-gradient(closest-side, var(--aura), transparent);
   opacity: var(--aura-strength, 1);
   transition: background 400ms ease;
+}
+
+/* Grounds the figure; shrinks as it hops. */
+.voidy-shadow {
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  bottom: -3px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.22), transparent);
+}
+
+.voidy-lean {
+  position: absolute;
+  inset: 0;
+  transform: rotate(var(--lean));
+  transform-origin: 50% 100%;
+  transition: transform 360ms cubic-bezier(0.34, 1.4, 0.5, 1);
 }
 
 .voidy-float,
@@ -185,67 +211,94 @@
   height: 100%;
   overflow: visible;
 }
+.voidy-sprite {
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
 
-.voidy-heart { fill: var(--core); stroke: var(--glow); stroke-width: 0.8; stroke-opacity: 0.6; transition: fill 300ms ease, stroke 300ms ease; }
-.voidy-halo { fill: var(--glow); opacity: 0.9; transform-origin: 50px 76px; transition: fill 300ms ease; }
+.voidy-heart { fill: var(--core); stroke: var(--glow); stroke-width: 0.9; stroke-opacity: 0.55; transition: fill 300ms ease, stroke 300ms ease; }
+.voidy-halo { fill: var(--glow); opacity: 0.85; transform-box: fill-box; transform-origin: center; transition: fill 300ms ease; }
 
 .voidy-gaze {
   transform: translate(var(--eye-x), var(--eye-y));
   transition: transform 90ms linear;
 }
-
-.voidy-arm-right {
-  transform-origin: 82px 60px;
-  transition: transform 300ms cubic-bezier(0.2, 0, 0, 1);
-}
+.voidy-eye { transform-box: fill-box; transform-origin: center; }
 
 /* State faces: one SVG, parts shown per state. */
 .voidy-eyes-closed,
 .voidy-eyes-happy,
 .voidy-thought,
-.voidy-zzz { display: none; }
+.voidy-zzz,
+.voidy-sparkles { display: none; }
 
 .voidy[data-state="sleeping"] .voidy-eyes-open,
 .voidy[data-state="celebrating"] .voidy-eyes-open { display: none; }
 .voidy[data-state="sleeping"] .voidy-eyes-closed,
 .voidy[data-state="sleeping"] .voidy-zzz,
 .voidy[data-state="celebrating"] .voidy-eyes-happy,
+.voidy[data-state="celebrating"] .voidy-sparkles,
 .voidy[data-state="thinking"] .voidy-thought { display: inline; }
 
-.voidy[data-state="thinking"] .voidy-gaze { transform: translate(2px, -3px); }
-.voidy[data-state="pointing"] .voidy-arm-right { transform: rotate(160deg); }
-.voidy[data-state="sleeping"] .voidy-halo { opacity: 0.35; }
-.voidy[data-state="sleeping"] .voidy-aura { opacity: 0.4; }
+.voidy[data-state="thinking"] .voidy-gaze { transform: translate(3px, -4px); }
+.voidy[data-state="sleeping"] .voidy-halo { opacity: 0.3; }
+.voidy[data-state="sleeping"] .voidy-aura { opacity: 0.35; }
 
 /* Motion: calm by default, never in silent/comfort/reduced-motion. */
 @keyframes voidy-float { 50% { transform: translateY(-3px); } }
 @keyframes voidy-breathe { 50% { transform: scale(1.015, 0.99); } }
-@keyframes voidy-pulse { 50% { opacity: 0.55; transform: scale(0.92); } }
+@keyframes voidy-pulse { 50% { opacity: 0.5; transform: scale(0.9); } }
+@keyframes voidy-blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(0.1); } }
 @keyframes voidy-jump {
   0%, 100% { transform: translateY(0); }
-  30% { transform: translateY(-10px) scale(0.98, 1.03); }
-  55% { transform: translateY(0) scale(1.03, 0.97); }
+  30% { transform: translateY(-12px) scale(0.97, 1.04); }
+  55% { transform: translateY(0) scale(1.04, 0.96); }
 }
+@keyframes voidy-shadow-hop { 30% { transform: scale(0.7); opacity: 0.5; } }
+@keyframes voidy-sparkle { 0% { opacity: 0; transform: scale(0.3); } 40% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: scale(0.8); } }
 @keyframes voidy-zzz { 50% { transform: translate(1px, -2px); opacity: 0.6; } }
+@keyframes voidy-nudge { 50% { transform: rotate(calc(var(--lean) * 1.6)); } }
 
-.voidy[data-state="idle"] .voidy-float,
-.voidy[data-state="pointing"] .voidy-float { animation: voidy-float 3.2s ease-in-out infinite; }
-.voidy[data-state="thinking"] .voidy-float { animation: voidy-float 4.8s ease-in-out infinite; }
+.voidy[data-state="idle"] .voidy-float { animation: voidy-float 3.4s ease-in-out infinite; }
+.voidy[data-state="pointing"] .voidy-lean { animation: voidy-nudge 1.4s ease-in-out infinite; }
+.voidy[data-state="thinking"] .voidy-float { animation: voidy-float 5s ease-in-out infinite; }
 .voidy[data-state="sleeping"] .voidy-float { transform-origin: 50% 100%; animation: voidy-breathe 5s ease-in-out infinite; }
-.voidy[data-state="celebrating"] .voidy-float { animation: voidy-jump 640ms cubic-bezier(0.3, 0, 0.3, 1) 2; }
-.voidy-halo { animation: voidy-pulse 2.6s ease-in-out infinite; }
+.voidy[data-state="celebrating"] .voidy-float { animation: voidy-jump 620ms cubic-bezier(0.3, 0, 0.3, 1) 2; }
+.voidy[data-state="celebrating"] .voidy-shadow { animation: voidy-shadow-hop 620ms cubic-bezier(0.3, 0, 0.3, 1) 2; }
+.voidy[data-state="celebrating"] .voidy-sparkles path { transform-box: fill-box; transform-origin: center; animation: voidy-sparkle 1.2s ease-out both; }
+.voidy[data-state="celebrating"] .voidy-sparkles path:nth-child(2) { animation-delay: 150ms; }
+.voidy[data-state="celebrating"] .voidy-sparkles path:nth-child(3) { animation-delay: 300ms; }
+.voidy:not([data-state="sleeping"]):not([data-state="celebrating"]) .voidy-eye { animation: voidy-blink 5.2s ease-in-out infinite; }
+.voidy-eye:last-child { animation-delay: 40ms; }
+.voidy-halo { animation: voidy-pulse 2.8s ease-in-out infinite; }
 .voidy-zzz { animation: voidy-zzz 2.4s ease-in-out infinite; }
 .voidy[data-dragging] .voidy-float { animation-play-state: paused; }
 
-.voidy-orb { display: block; width: 40px; height: 40px; }
+.voidy-orb { display: block; width: 40px; height: 40px; border-radius: 9999px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06); }
 .voidy-button:focus-visible { outline-offset: 4px; }
 
 @media (prefers-reduced-motion: reduce) {
+  .voidy,
   .voidy *,
-  .voidy-hud { animation: none !important; transition: none !important; }
+  .voidy-hud,
+  .voidy-bubble { animation: none !important; transition: none !important; }
 }
+.voidy[data-mode="silencieux"],
 .voidy[data-mode="silencieux"] *,
+.mascot-a11y-mode .voidy,
 .mascot-a11y-mode .voidy * { animation: none !important; transition: none !important; }
+
+/* Speech bubble (greeting, quick reactions), anchored to VOIDY. */
+.voidy-bubble {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9998;
+  transform: translate3d(var(--bx, 0px), var(--by, 0px), 0);
+  animation: voidy-bubble-in 220ms cubic-bezier(0.34, 1.4, 0.5, 1);
+}
+@keyframes voidy-bubble-in { from { opacity: 0; transform: translate3d(var(--bx), calc(var(--by) + 6px), 0) scale(0.96); } }
 
 /* Spatial spotlight: z-index 9990, under VOIDY (9999). The dim is the hole's
    huge box-shadow, which is never hit-tested, so the page stays clickable. */

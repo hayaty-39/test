@@ -1,86 +1,265 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, type PointerEvent } from "react";
-import { AURA_BY_STATE, GAZE_RADIUS, type MascotPosition } from "./mascot.types";
+import Image from "next/image";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, type PointerEvent } from "react";
+import {
+  AURA_BY_STATE,
+  GAZE_RADIUS,
+  SPOT_GEOMETRY_EVENT,
+  type Box,
+  type MascotPosition,
+  type SpotGeometry,
+} from "./mascot.types";
 import { useMascot } from "./MascotProvider";
 
 export const AVATAR_ID = "voidy-avatar";
 export const HUD_ID = "voidy-hud";
+/** Fired whenever VOIDY moves, so anchored UI (the speech bubble) can follow. */
+export const AVATAR_MOVED_EVENT = "voidy:moved";
 
-const EDGE = 12;
+/** The sprite's own pixel grid: the SVG face layer is drawn in these units. */
+const SPRITE = { w: 174, h: 300 };
+const EYES = [
+  { x: 51.5, y: 76 },
+  { x: 100.9, y: 76.8 },
+];
+const HEART = { x: 67.6, y: 157 };
+
+const EDGE = 16;
+const TOP_SAFE = 72; // below the sticky navbar
+const GAP = 10;
 const DRAG_THRESHOLD = 4;
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
+const CONTROLS =
+  "input:not([type='hidden']), textarea, select, button, a[href], [role='button'], [contenteditable='true'], label, h1, h2, h3, p";
+
 /**
- * VOIDY: a fluffy mint companion holding a glowing heart.
- * Position and gaze are written straight to the DOM, so moving the pointer
- * or dragging never re-renders React.
+ * Nearest spot along either side edge that covers no visible control and not
+ * the focused field: VOIDY steps aside instead of sitting on the next input.
+ */
+function freeSpot(
+  w: number,
+  h: number,
+  from: MascotPosition,
+  field: DOMRect | null,
+  sameSide = false,
+): MascotPosition | null {
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const blockers = [...document.querySelectorAll(CONTROLS)]
+    .filter((el) => !el.closest(".voidy, #voidy-hud, .voidy-bubble, .voidy-spotlight"))
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh);
+  if (field) blockers.push(field);
+  const xs = sameSide ? [from.x] : [from.x, from.x + w / 2 < vw / 2 ? vw - w - EDGE : EDGE];
+  const ys: number[] = [];
+  for (let y = TOP_SAFE; y <= vh - h - EDGE; y += 8) ys.push(y);
+  ys.sort((a, b) => Math.abs(a - from.y) - Math.abs(b - from.y));
+  for (const y of ys) {
+    for (const x of xs) {
+      const box = { left: x, top: y, right: x + w, bottom: y + h };
+      if (!blockers.some((b) => overlaps(box, b, 6))) return { x, y };
+    }
+  }
+  return null;
+}
+const overlaps = (a: Box, b: Box, pad = 0) =>
+  a.left < b.right + pad && a.right > b.left - pad && a.top < b.bottom + pad && a.bottom > b.top - pad;
+
+/**
+ * VOIDY, drawn from the reference render with a live SVG face on top.
+ *
+ * Placement rules: it docks to the nearest side edge so it never parks on
+ * content, walks over to stand beside an open hint or tour card and leans
+ * toward the target, and steps aside when it would cover the field in focus.
+ * Position and gaze are written straight to the DOM: no React re-renders.
  */
 export function MascotAvatar() {
   const { t, state, mode, hudOpen, setHudOpen, initialPosition, savePosition, comfortMode } = useMascot();
   const wrapRef = useRef<HTMLDivElement>(null);
-  const pos = useRef<MascotPosition>({ x: 0, y: 0 });
+  /** Where VOIDY lives (saved). */
+  const home = useRef<MascotPosition>({ x: 0, y: 0 });
+  /** Where VOIDY is right now (home, or visiting a spotlight / dodging). */
+  const shown = useRef<MascotPosition>({ x: 0, y: 0 });
+  const away = useRef<"spot" | "dodge" | null>(null);
   const drag = useRef<{ id: number; px: number; py: number; x: number; y: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
   const silent = mode === "silencieux";
 
-  const apply = useCallback(() => {
+  const size = () => ({ w: wrapRef.current?.offsetWidth ?? 0, h: wrapRef.current?.offsetHeight ?? 0 });
+
+  const place = useCallback((next: MascotPosition, travel: boolean) => {
     const el = wrapRef.current;
-    if (el) el.style.transform = `translate3d(${pos.current.x}px, ${pos.current.y}px, 0)`;
+    if (!el) return;
+    shown.current = next;
+    el.toggleAttribute("data-traveling", travel);
+    el.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
+    window.dispatchEvent(new Event(AVATAR_MOVED_EVENT));
   }, []);
 
   const clampToViewport = useCallback((next: MascotPosition): MascotPosition => {
-    const el = wrapRef.current;
-    const width = el?.offsetWidth ?? 0;
-    const height = el?.offsetHeight ?? 0;
+    const { w, h } = size();
     return {
-      x: clamp(next.x, EDGE, window.innerWidth - width - EDGE),
-      y: clamp(next.y, EDGE, window.innerHeight - height - EDGE),
+      x: clamp(next.x, EDGE, window.innerWidth - w - EDGE),
+      y: clamp(next.y, TOP_SAFE, window.innerHeight - h - EDGE),
     };
   }, []);
 
-  // Place once on mount (saved spot or the bottom end corner), then keep inside the viewport.
+  /** Snap to whichever side edge is nearer; keep the height the user chose. */
+  const docked = useCallback(
+    (next: MascotPosition): MascotPosition => {
+      const { w } = size();
+      const nearStart = next.x + w / 2 < window.innerWidth / 2;
+      return clampToViewport({ x: nearStart ? EDGE : window.innerWidth - w - EDGE, y: next.y });
+    },
+    [clampToViewport],
+  );
+
+  const goHome = useCallback(
+    (travel = true) => {
+      away.current = null;
+      wrapRef.current?.style.setProperty("--lean", "0deg");
+      place(home.current, travel);
+    },
+    [place],
+  );
+
+  // First placement: the saved spot, or the bottom corner at the reading end.
   const placed = useRef(false);
-  const size = useRef({ width: 0, height: 0 });
+  const lastSize = useRef({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = wrapRef.current;
     if (!el) return;
-    const prev = size.current;
-    size.current = { width: el.offsetWidth, height: el.offsetHeight };
-    if (placed.current && (prev.width !== size.current.width || prev.height !== size.current.height)) {
-      // Silent orb ↔ full avatar: keep the feet where they were (bottom centre).
-      pos.current = {
-        x: pos.current.x + (prev.width - size.current.width) / 2,
-        y: pos.current.y + (prev.height - size.current.height),
-      };
-    }
+    const prev = lastSize.current;
+    const now = size();
+    lastSize.current = now;
     if (!placed.current) {
       placed.current = true;
       const rtl = getComputedStyle(el).direction === "rtl";
-      const corner = {
-        x: rtl ? EDGE * 2 : window.innerWidth - el.offsetWidth - EDGE * 2,
-        y: window.innerHeight - el.offsetHeight - EDGE * 2,
-      };
-      pos.current = clampToViewport(initialPosition ?? corner);
-    } else {
-      const resized = prev.width !== size.current.width || prev.height !== size.current.height;
-      pos.current = clampToViewport(pos.current);
-      // The saved spot always describes the current shape, so a reload lands in the same place.
-      if (resized) savePosition(pos.current);
+      const corner = { x: rtl ? EDGE : window.innerWidth, y: window.innerHeight - now.h - EDGE * 1.5 };
+      home.current = docked(initialPosition ?? corner);
+      place(home.current, false);
+      el.style.visibility = "visible";
+      return;
     }
-    apply();
-    el.style.visibility = "visible";
-  }, [silent, initialPosition, apply, clampToViewport, savePosition]);
+    if (prev.w !== now.w || prev.h !== now.h) {
+      // Silent orb ↔ full figure: keep the feet where they were.
+      home.current = docked({ x: home.current.x + (prev.w - now.w) / 2, y: home.current.y + (prev.h - now.h) });
+      savePosition(home.current);
+      if (!away.current) place(home.current, false);
+    }
+  }, [silent, initialPosition, docked, place, savePosition]);
 
   useEffect(() => {
     const onResize = () => {
-      pos.current = clampToViewport(pos.current);
-      apply();
+      home.current = docked(home.current);
+      if (!away.current) place(home.current, false);
     };
     window.addEventListener("resize", onResize, { passive: true });
     return () => window.removeEventListener("resize", onResize);
-  }, [apply, clampToViewport]);
+  }, [docked, place]);
+
+  // Visit the spotlight: stand beside its card, never on the card or the target.
+  useEffect(() => {
+    const onSpot = (event: Event) => {
+      const geometry = (event as CustomEvent<SpotGeometry>).detail;
+      const el = wrapRef.current;
+      if (!el || drag.current?.moved) return;
+      if (!geometry) {
+        if (away.current === "spot") goHome();
+        return;
+      }
+      const { w, h } = size();
+      const { hole, card } = geometry;
+      const candidates: MascotPosition[] = [
+        { x: card.right + GAP, y: card.bottom - h },
+        { x: card.left - w - GAP, y: card.bottom - h },
+        { x: card.right - w, y: card.top - h - GAP },
+        { x: card.right - w, y: card.bottom + GAP },
+        { x: card.left, y: card.bottom + GAP },
+      ];
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const fits = (p: MascotPosition) => {
+        const box = { left: p.x, top: p.y, right: p.x + w, bottom: p.y + h };
+        return (
+          p.x >= 4 && p.y >= 4 && p.x + w <= vw - 4 && p.y + h <= vh - 4 && !overlaps(box, hole, 4) && !overlaps(box, card, 2)
+        );
+      };
+      const spot = candidates.find(fits);
+      if (!spot) {
+        // Nowhere free nearby (small screens): stay home rather than cover anything.
+        if (away.current === "spot") goHome();
+        return;
+      }
+      const targetX = (hole.left + hole.right) / 2;
+      el.style.setProperty("--lean", targetX < spot.x + w / 2 ? "-7deg" : "7deg");
+      away.current = "spot";
+      place(spot, true);
+    };
+    window.addEventListener(SPOT_GEOMETRY_EVENT, onSpot);
+    return () => window.removeEventListener(SPOT_GEOMETRY_EVENT, onSpot);
+  }, [goHome, place]);
+
+  // Step aside when sitting on the field the user is about to type in.
+  useEffect(() => {
+    const onFocusIn = (event: FocusEvent) => {
+      const field = event.target;
+      if (!(field instanceof HTMLElement) || away.current === "spot") return;
+      if (!field.matches("input, textarea, select, [contenteditable='true']") || field.closest(".voidy, #voidy-hud")) return;
+      const r = field.getBoundingClientRect();
+      const { w, h } = size();
+      const me = { left: shown.current.x, top: shown.current.y, right: shown.current.x + w, bottom: shown.current.y + h };
+      if (!overlaps(me, r, 8)) return;
+      const spot = freeSpot(w, h, shown.current, r);
+      if (!spot) return;
+      away.current = "dodge";
+      place(spot, true);
+    };
+    // Next tick: moving straight to another field re-checks instead of bouncing home and back.
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const onFocusOut = () => {
+      clearTimeout(pending);
+      pending = setTimeout(() => {
+        const next = document.activeElement;
+        const stillTyping = next instanceof HTMLElement && next.matches("input, textarea, select, [contenteditable='true']");
+        if (away.current !== "dodge" || stillTyping) return;
+        const { w, h } = size();
+        const spot = freeSpot(w, h, home.current, null, true);
+        if (spot) place(spot, true);
+        else goHome();
+      }, 0);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    document.addEventListener("focusout", onFocusOut);
+    return () => {
+      clearTimeout(pending);
+      document.removeEventListener("focusin", onFocusIn);
+      document.removeEventListener("focusout", onFocusOut);
+    };
+  }, [clampToViewport, goHome, place]);
+
+  // Each new view: if home covers content there, settle on the nearest free spot
+  // on the same side for this page (home itself is never rewritten).
+  const pathname = usePathname();
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (away.current === "spot" || drag.current) return;
+      const { w, h } = size();
+      const spot = freeSpot(w, h, home.current, null, true);
+      const atHome = spot && Math.abs(spot.x - home.current.x) < 1 && Math.abs(spot.y - home.current.y) < 1;
+      if (!spot || atHome) {
+        if (away.current === "dodge") goHome();
+        return;
+      }
+      away.current = "dodge";
+      place(spot, true);
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [pathname, goHome, place]);
 
   // Gaze: one rAF per pointer move at most, writing CSS variables only.
   const gazeEnabled = !silent && state !== "sleeping" && !comfortMode;
@@ -99,16 +278,15 @@ export function MascotAvatar() {
     const update = () => {
       frame = 0;
       const width = el.offsetWidth;
-      // Eyes sit about 30% down the body.
-      const cx = pos.current.x + width / 2;
-      const cy = pos.current.y + el.offsetHeight * 0.3;
-      const dx = px - cx;
-      const dy = py - cy;
+      const eyeX = shown.current.x + width * ((EYES[0].x + EYES[1].x) / 2 / SPRITE.w);
+      const eyeY = shown.current.y + el.offsetHeight * (EYES[0].y / SPRITE.h);
+      const dx = px - eyeX;
+      const dy = py - eyeY;
       const dist = Math.hypot(dx, dy) || 1;
-      // Full radius beyond ~120px away, easing in closer so the eyes don't jitter.
-      const reach = Math.min(GAZE_RADIUS, (dist / 120) * GAZE_RADIUS);
-      // The face is drawn in a 100-unit viewBox; convert screen px into those units.
-      const scale = 100 / width;
+      // ±4px at most, kept proportional on small avatars so the eyes stay in their sockets.
+      const radius = Math.min(GAZE_RADIUS, width * 0.05);
+      const reach = Math.min(radius, (dist / 140) * radius);
+      const scale = SPRITE.w / width;
       el.style.setProperty("--eye-x", `${((dx / dist) * reach * scale).toFixed(2)}px`);
       el.style.setProperty("--eye-y", `${((dy / dist) * reach * scale).toFixed(2)}px`);
     };
@@ -132,8 +310,8 @@ export function MascotAvatar() {
       id: event.pointerId,
       px: event.clientX,
       py: event.clientY,
-      x: pos.current.x,
-      y: pos.current.y,
+      x: shown.current.x,
+      y: shown.current.y,
       moved: false,
     };
     try {
@@ -150,7 +328,10 @@ export function MascotAvatar() {
     if (!d?.moved) return;
     suppressClick.current = true;
     wrapRef.current?.removeAttribute("data-dragging");
-    savePosition(pos.current);
+    // Drop anywhere: VOIDY glides to the nearest side edge and makes that its home.
+    home.current = docked(shown.current);
+    savePosition(home.current);
+    goHome(true);
   };
 
   const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
@@ -169,8 +350,7 @@ export function MascotAvatar() {
       wrapRef.current?.setAttribute("data-dragging", "");
       setHudOpen(false);
     }
-    pos.current = clampToViewport({ x: d.x + dx, y: d.y + dy });
-    apply();
+    place(clampToViewport({ x: d.x + dx, y: d.y + dy }), false);
   };
 
   const endDrag = (event: PointerEvent<HTMLButtonElement>) => {
@@ -193,6 +373,7 @@ export function MascotAvatar() {
       data-aura={AURA_BY_STATE[state]}
       data-mode={mode}
       style={{ visibility: "hidden" }}
+      onTransitionEnd={() => window.dispatchEvent(new Event(AVATAR_MOVED_EVENT))}
     >
       <button
         id={AVATAR_ID}
@@ -214,123 +395,107 @@ export function MascotAvatar() {
   );
 }
 
+const eyeArc = (x: number, y: number, up: boolean) => `M${x - 4.6} ${y + (up ? 1.6 : 0)}q4.6 ${up ? -4.4 : 3.4} 9.2 0`;
+
 function Character() {
   return (
     <span className="voidy-figure" aria-hidden>
       <span className="voidy-aura" />
-      <span className="voidy-float">
-        <svg className="voidy-layer" viewBox="0 0 100 130">
-          <defs>
-            <radialGradient id="voidy-fur" cx="42%" cy="28%" r="78%">
-              <stop offset="0" stopColor="#f6fffc" />
-              <stop offset="0.45" stopColor="#c9f4e6" />
-              <stop offset="0.85" stopColor="#93dccb" />
-              <stop offset="1" stopColor="#7fcfc4" />
-            </radialGradient>
-            <linearGradient id="voidy-tint" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0.55" stopColor="#b8c6ff" stopOpacity="0" />
-              <stop offset="1" stopColor="#b8c6ff" stopOpacity="0.35" />
-            </linearGradient>
-            <radialGradient id="voidy-arm" cx="50%" cy="30%" r="80%">
-              <stop offset="0" stopColor="#eafffa" />
-              <stop offset="1" stopColor="#a7e5d6" />
-            </radialGradient>
-            {/* Displaced edges read as fur without any bitmap. */}
-            <filter id="voidy-fuzz" filterUnits="userSpaceOnUse" x="-6" y="-6" width="112" height="142">
-              <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="7" />
-              <feDisplacementMap in="SourceGraphic" scale="2.6" />
-            </filter>
-            <filter id="voidy-glow" filterUnits="userSpaceOnUse" x="20" y="46" width="60" height="60">
-              <feGaussianBlur stdDeviation="4" />
-            </filter>
-          </defs>
-
-          <g filter="url(#voidy-fuzz)">
-            <path
-              d="M50 8C76 8 88 30 89 56c1 22 3 44-1 58-2 7-9 9-16 8l-12-1c-3 0-5-3-10-3s-7 3-10 3l-12 1c-7 1-14-1-16-8-4-14-2-36-1-58C12 30 24 8 50 8Z"
-              fill="url(#voidy-fur)"
-            />
-            <path
-              d="M50 8C76 8 88 30 89 56c1 22 3 44-1 58-2 7-9 9-16 8l-12-1c-3 0-5-3-10-3s-7 3-10 3l-12 1c-7 1-14-1-16-8-4-14-2-36-1-58C12 30 24 8 50 8Z"
-              fill="url(#voidy-tint)"
-            />
-            <ellipse cx="29" cy="120" rx="11" ry="4" fill="#e3fbf4" />
-            <ellipse cx="71" cy="120" rx="11" ry="4" fill="#e3fbf4" />
-          </g>
-
-          {/* The heart's halo sits under the arms, like light between cupped hands. */}
-          <circle className="voidy-halo" cx="50" cy="76" r="15" filter="url(#voidy-glow)" />
-
-          <g filter="url(#voidy-fuzz)">
-            {/* Short plush arms reaching in from the sides to cup the heart. */}
-            <ellipse cx="29" cy="69" rx="17" ry="8.5" transform="rotate(32 29 69)" fill="url(#voidy-arm)" />
-            <g className="voidy-arm-right">
-              <ellipse cx="71" cy="69" rx="17" ry="8.5" transform="rotate(-32 71 69)" fill="url(#voidy-arm)" />
-            </g>
-          </g>
-
-          <path
-            className="voidy-heart"
-            d="M50 85c-9-6-12-12-10-15.5 1.7-3 6.5-3 10 1.2 3.5-4.2 8.3-4.2 10-1.2 2 3.5-1 9.5-10 15.5Z"
+      <span className="voidy-shadow" />
+      <span className="voidy-lean">
+        <span className="voidy-float">
+          <Image
+            src="/mascot/voidy.webp"
+            alt=""
+            width={SPRITE.w}
+            height={SPRITE.h}
+            unoptimized
+            draggable={false}
+            className="voidy-layer voidy-sprite"
           />
-        </svg>
+          <svg className="voidy-layer" viewBox={`0 0 ${SPRITE.w} ${SPRITE.h}`}>
+            <defs>
+              <filter id="voidy-glow" filterUnits="userSpaceOnUse" x="30" y="120" width="76" height="76">
+                <feGaussianBlur stdDeviation="7" />
+              </filter>
+            </defs>
 
-        <svg className="voidy-layer" viewBox="0 0 100 130">
-          <ellipse cx="31" cy="46" rx="6.5" ry="3.6" fill="#f6a5b5" opacity="0.45" />
-          <ellipse cx="69" cy="46" rx="6.5" ry="3.6" fill="#f6a5b5" opacity="0.45" />
+            {/* The glowing heart cupped in its hands: VOIDY's status light. */}
+            <circle className="voidy-halo" cx={HEART.x} cy={HEART.y} r="17" filter="url(#voidy-glow)" />
+            <path
+              className="voidy-heart"
+              transform={`translate(${HEART.x} ${HEART.y}) scale(1.35)`}
+              d="M0 7C-7 2-8.2-2.8-5.2-5C-3-6.6-1-5.6 0-3.6C1-5.6 3-6.6 5.2-5C8.2-2.8 7 2 0 7Z"
+            />
 
-          <g className="voidy-eyes-open">
-            <g className="voidy-gaze">
-              <circle cx="38" cy="39" r="2.7" fill="#262b45" />
-              <circle cx="62" cy="39" r="2.7" fill="#3a2333" />
-              <circle cx="38.9" cy="38.1" r="0.8" fill="#fff" />
-              <circle cx="62.9" cy="38.1" r="0.8" fill="#fff" />
+            <g className="voidy-eyes-open">
+              <g className="voidy-gaze">
+                {EYES.map((eye) => (
+                  <g key={eye.x} className="voidy-eye">
+                    <circle cx={eye.x} cy={eye.y} r="3.7" fill="#1d2133" />
+                    <circle cx={eye.x + 1.2} cy={eye.y - 1.2} r="1.15" fill="#fff" />
+                  </g>
+                ))}
+              </g>
             </g>
-          </g>
-          <g className="voidy-eyes-closed" stroke="#3a3a55" strokeWidth="1.6" strokeLinecap="round" fill="none">
-            <path d="M34.5 39.5q3.5 2.6 7 0" />
-            <path d="M58.5 39.5q3.5 2.6 7 0" />
-          </g>
-          <g className="voidy-eyes-happy" stroke="#3a3a55" strokeWidth="1.6" strokeLinecap="round" fill="none">
-            <path d="M34.5 40.5q3.5-3.4 7 0" />
-            <path d="M58.5 40.5q3.5-3.4 7 0" />
-          </g>
+            <g className="voidy-eyes-closed" stroke="#2c3047" strokeWidth="2.2" strokeLinecap="round" fill="none">
+              {EYES.map((eye) => (
+                <path key={eye.x} d={eyeArc(eye.x, eye.y, false)} />
+              ))}
+            </g>
+            <g className="voidy-eyes-happy" stroke="#2c3047" strokeWidth="2.2" strokeLinecap="round" fill="none">
+              {EYES.map((eye) => (
+                <path key={eye.x} d={eyeArc(eye.x, eye.y, true)} />
+              ))}
+            </g>
 
-          <path className="voidy-mouth" d="M46 48q4 2.6 8 0" stroke="#e0707a" strokeWidth="1.4" strokeLinecap="round" fill="none" />
-
-          <g className="voidy-thought" fill="#7d8bb5">
-            <circle cx="80" cy="16" r="2" />
-            <circle cx="87" cy="10" r="2.6" />
-            <circle cx="95" cy="3.5" r="3.2" />
-          </g>
-          <g className="voidy-zzz" fill="#7d8bb5" fontFamily="ui-sans-serif, system-ui" fontWeight="600">
-            <text x="78" y="20" fontSize="10">z</text>
-            <text x="86" y="10" fontSize="7">z</text>
-          </g>
-        </svg>
+            <g className="voidy-thought" fill="#8a96c2">
+              <circle cx="134" cy="34" r="4" />
+              <circle cx="148" cy="21" r="5.2" />
+              <circle cx="163" cy="8" r="6.4" />
+            </g>
+            <g className="voidy-zzz" fill="#8a96c2" fontFamily="ui-sans-serif, system-ui" fontWeight="700">
+              <text x="128" y="40" fontSize="20">z</text>
+              <text x="146" y="20" fontSize="14">z</text>
+            </g>
+            <g className="voidy-sparkles" fill="#2ec46e">
+              <path d="M18 64l2.4 6 6 2.4-6 2.4-2.4 6-2.4-6-6-2.4 6-2.4z" />
+              <path d="M156 58l1.8 4.6 4.6 1.8-4.6 1.8-1.8 4.6-1.8-4.6-4.6-1.8 4.6-1.8z" />
+              <path d="M150 150l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6z" />
+            </g>
+          </svg>
+        </span>
       </span>
     </span>
   );
 }
 
-/** Silent mode: a 40px sleeping orb, no motion. */
-function SleepingOrb() {
+/** VOIDY's face in a circle: the silent-mode orb and the menu's header. */
+export function VoidyHead({ asleep, className }: { asleep: boolean; className?: string }) {
+  const clip = `voidy-head-${useId().replace(/:/g, "")}`;
   return (
-    <svg className="voidy-orb" viewBox="0 0 40 40" aria-hidden>
+    <svg className={className} viewBox="17 6 140 140" aria-hidden>
       <defs>
-        <radialGradient id="voidy-orb-fur" cx="40%" cy="32%" r="75%">
-          <stop offset="0" stopColor="#f6fffc" />
-          <stop offset="0.6" stopColor="#bfeee0" />
-          <stop offset="1" stopColor="#8ad6c6" />
-        </radialGradient>
+        <clipPath id={clip}>
+          <circle cx="87" cy="76" r="70" />
+        </clipPath>
       </defs>
-      <circle cx="20" cy="20" r="19" fill="url(#voidy-orb-fur)" />
-      <g stroke="#3a3a55" strokeWidth="1.4" strokeLinecap="round" fill="none">
-        <path d="M11.5 19q2.6 2 5.2 0" />
-        <path d="M23.3 19q2.6 2 5.2 0" />
-      </g>
-      <ellipse cx="11" cy="24" rx="3" ry="1.6" fill="#f6a5b5" opacity="0.45" />
-      <ellipse cx="29" cy="24" rx="3" ry="1.6" fill="#f6a5b5" opacity="0.45" />
+      <circle cx="87" cy="76" r="70" fill="#9fe3d6" />
+      <image href="/mascot/voidy.webp" x="0" y="0" width={SPRITE.w} height={SPRITE.h} clipPath={`url(#${clip})`} />
+      {asleep ? (
+        <g stroke="#2c3047" strokeWidth="4.5" strokeLinecap="round" fill="none">
+          {EYES.map((eye) => (
+            <path key={eye.x} d={`M${eye.x - 6} ${eye.y}q6 4.4 12 0`} />
+          ))}
+        </g>
+      ) : (
+        EYES.map((eye) => <circle key={eye.x} cx={eye.x} cy={eye.y} r="4.6" fill="#1d2133" />)
+      )}
     </svg>
   );
+}
+
+/** Silent mode: a 40px orb showing VOIDY's sleeping face. No motion. */
+function SleepingOrb() {
+  return <VoidyHead asleep className="voidy-orb" />;
 }
