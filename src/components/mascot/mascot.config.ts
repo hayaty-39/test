@@ -30,11 +30,7 @@ export const RADAR = {
   /** Interactions closer than this, with no friction between, build a flow streak. */
   flowGapMs: 4000,
   flowStreak: 3,
-  /** How long a flow state keeps proactive tips paused. */
+  /** How long a flow state keeps VOIDY from preparing tips. */
   flowHoldMs: 45_000,
-  /** Quiet time after a proactive tip closes, so tips never stack up. */
-  hintCooldownMs: 15_000,
 } as const;
 
-/** Tour length cap for "SOS: Explain this view". */
-export const MAX_TOUR_STEPS = 3;

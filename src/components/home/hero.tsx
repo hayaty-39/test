@@ -1,4 +1,5 @@
 import { BrandMark } from "@/components/brand-mark";
+import { MascotExplain } from "@/components/mascot/MascotExplain";
 import type { Dictionary } from "@/i18n/dictionaries";
 
 /** What signed-out visitors see; the navbar carries the sign-up and log-in actions. */
@@ -13,6 +14,12 @@ export function Hero({ t }: { t: Dictionary }) {
         <p className="mt-6 max-w-md text-base text-ink-body">{t.lead}</p>
       </div>
       <BrandMark className="mx-auto w-full max-w-60 md:max-w-sm" />
+      <MascotExplain
+        items={[
+          { text: t.heroExplain.what, target: "main h1" },
+          { text: t.heroExplain.join, target: 'header a[href="/signup"]' },
+        ]}
+      />
     </main>
   );
 }

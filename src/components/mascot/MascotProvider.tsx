@@ -11,8 +11,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { closestHint, hintIdOf, hostModalOpen, isVisible, scanTour, stepFrom } from "./contextScanner";
-import { RADAR } from "./mascot.config";
+import { closestHint, hintIdOf, hostModalOpen, isVisible, resolveTarget, stepFrom, summarizePage } from "./contextScanner";
 import { MASCOT_STRINGS, type MascotStrings } from "./mascot.strings";
 import {
   ATTR,
@@ -23,7 +22,10 @@ import {
   SNOOZE_MS,
   STORAGE_KEY,
   parseStorage,
+  type Aura,
+  type ExplainItem,
   type FrictionKind,
+  type Gesture,
   type InterventionLevel,
   type MascotPosition,
   type MascotState,
@@ -33,13 +35,13 @@ import {
   type Spotlight,
 } from "./mascot.types";
 import { MascotAvatar } from "./MascotAvatar";
-import { MascotBubble } from "./MascotBubble";
 import { MascotHUD } from "./MascotHUD";
 import { SpatialSpotlight } from "./SpatialSpotlight";
 import { useBehavioralRadar } from "./useBehavioralRadar";
 import { dispatchMascotAction } from "./useMascotAction";
 
 type Pending = { step: SpotStep; hintId: string };
+type Explainer = () => ExplainItem[];
 
 type MascotContextValue = {
   t: MascotStrings;
@@ -53,39 +55,34 @@ type MascotContextValue = {
   setComfortMode: (on: boolean) => void;
   hudOpen: boolean;
   setHudOpen: (open: boolean) => void;
-  /** The state actually drawn: silent mode and snooze both mean sleeping. */
+  /** Panel view: settings and actions, or the page explanation. */
+  view: "home" | "explain";
+  explainItems: ExplainItem[];
+  openExplain: () => void;
+  closeExplain: () => void;
+  /** Highlights one explained element (only ever on the user's request). */
+  showItem: (item: ExplainItem) => void;
+  /** The state drawn: silent mode and snooze both mean sleeping. */
   state: MascotState;
-  /** Shows a state for a while (0 = until changed), then returns to idle. */
-  express: (state: MascotState, durationMs?: number) => void;
-  hasSeenHint: (id: string) => boolean;
-  dismissHint: (id: string) => void;
+  aura: Aura;
+  gesture: Gesture;
+  /** A tip noticed by the radar, waiting until the user opens it. */
+  pendingHint: Pending | null;
+  showPendingTip: () => void;
+  dismissPendingTip: () => void;
   telemetry: MascotTelemetry;
-  recordFriction: (kind: FrictionKind) => void;
   inFlow: boolean;
   initialPosition: MascotPosition | null;
   savePosition: (position: MascotPosition) => void;
   spotlight: Spotlight | null;
-  nextStep: () => void;
-  /** `seen` marks a hint as viewed so it never comes back. */
   closeSpotlight: (seen?: boolean) => void;
   runStepAction: (step: SpotStep) => void;
-  tourAvailable: boolean;
-  refreshTour: () => void;
-  startTour: () => void;
-  /** Discreet mode keeps a tip here until the user asks for it. */
-  pendingHint: Pending | null;
-  revealPendingHint: () => void;
-  /** Green aura and micro-jump, e.g. after a successful Supabase save. */
-  triggerMascotCelebrate: () => void;
-  /** Speech bubble next to VOIDY: the one-time hello, or a short reaction. */
-  bubble: Bubble | null;
-  closeBubble: () => void;
-  /** Lets already-seen tips show again (handy before a demo). */
   dismissedCount: number;
   resetHints: () => void;
+  /** Lime antenna light and a cheer, e.g. after a successful Supabase save. */
+  triggerMascotCelebrate: () => void;
+  registerExplain: (explain: Explainer) => () => void;
 };
-
-export type Bubble = { kind: "greet" } | { kind: "toast"; text: string };
 
 const MascotContext = createContext<MascotContextValue | null>(null);
 
@@ -98,6 +95,20 @@ export function useMascot() {
 /** Celebrates from anywhere, including code outside React (e.g. after an insert). */
 export function triggerMascotCelebrate() {
   window.dispatchEvent(new Event(MASCOT_CELEBRATE_EVENT));
+}
+
+/**
+ * Lets a page tell VOIDY what is on it right now, in its own words and with
+ * live data. The latest mounted page wins; VOIDY falls back to reading the
+ * page's headings, fields and actions when nothing is registered.
+ */
+export function useMascotExplain(items: ExplainItem[]) {
+  const { registerExplain } = useMascot();
+  const latest = useRef(items);
+  useEffect(() => {
+    latest.current = items;
+  });
+  useEffect(() => registerExplain(() => latest.current), [registerExplain]);
 }
 
 function writeStorage(value: MascotStorage) {
@@ -116,19 +127,21 @@ export function MascotProvider({ locale, children }: Props) {
   const pathname = usePathname();
   const [stored, setStored] = useState<MascotStorage>(DEFAULT_STORAGE);
   const [loaded, setLoaded] = useState(false);
-  const [hudOpen, setHudOpen] = useState(false);
+  const [hudOpen, setHudOpenState] = useState(false);
+  const [view, setView] = useState<"home" | "explain">("home");
+  const [explainItems, setExplainItems] = useState<ExplainItem[]>([]);
   const [expression, setExpression] = useState<MascotState>("idle");
+  const [wave, setWave] = useState(false);
   const [telemetry, setTelemetry] = useState<MascotTelemetry>(EMPTY_TELEMETRY);
   const [now, setNow] = useState(() => Date.now());
   const [announcement, setAnnouncement] = useState("");
   const [spotlight, setSpotlight] = useState<Spotlight | null>(null);
   const [pendingHint, setPendingHint] = useState<Pending | null>(null);
   const [inFlow, setInFlow] = useState(false);
-  const [tourAvailable, setTourAvailable] = useState(false);
-  const [bubble, setBubble] = useState<Bubble | null>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const expressionTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const lastHintClosed = useRef(0);
+  const waveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const explainers = useRef(new Map<number, Explainer>());
+  const explainerId = useRef(0);
 
   // Storage is read after mount so server and client render the same markup.
   useEffect(() => {
@@ -177,24 +190,37 @@ export function MascotProvider({ locale, children }: Props) {
       expressionTimer.current = setTimeout(() => setExpression("idle"), durationMs);
     }
   }, []);
-  useEffect(() => () => clearTimeout(expressionTimer.current), []);
+
+  /** A short hello with the hand. CSS drops the motion under reduced-motion. */
+  const waveHello = useCallback(() => {
+    clearTimeout(waveTimer.current);
+    setWave(true);
+    waveTimer.current = setTimeout(() => setWave(false), 1900);
+  }, []);
+  useEffect(
+    () => () => {
+      clearTimeout(expressionTimer.current);
+      clearTimeout(waveTimer.current);
+    },
+    [],
+  );
 
   const setMode = useCallback(
     (mode: InterventionLevel) => {
       update({ mode });
       setAnnouncement(t.announce.mode(t.mode[mode]));
-      // Leaving discreet mode drops its waiting tip; silent mode drops everything.
-      if (mode !== "discret") setPendingHint(null);
-      if (mode === "silencieux") setSpotlight(null);
+      if (mode === "silencieux") {
+        setPendingHint(null);
+        setSpotlight(null);
+      }
       express("idle");
     },
     [update, t, express],
   );
 
   const snooze = useCallback(() => {
-    const until = Date.now() + SNOOZE_MS;
     setNow(Date.now());
-    update({ snoozeUntil: until });
+    update({ snoozeUntil: Date.now() + SNOOZE_MS });
     setSpotlight(null);
     setPendingHint(null);
     express("idle");
@@ -227,6 +253,11 @@ export function MascotProvider({ locale, children }: Props) {
     [],
   );
 
+  const resetHints = useCallback(() => {
+    update({ dismissedHints: [] });
+    setAnnouncement(t.announce.tipsReset);
+  }, [update, t]);
+
   const recordFriction = useCallback(
     (kind: FrictionKind) => setTelemetry((prev) => ({ ...prev, [kind]: prev[kind] + 1 })),
     [],
@@ -234,27 +265,41 @@ export function MascotProvider({ locale, children }: Props) {
 
   const savePosition = useCallback((position: MascotPosition) => update({ position }), [update]);
 
-  // ───────────────────────── Speech bubble ─────────────────────────
+  // ───────────────────────── Panel ─────────────────────────
 
-  const showToast = useCallback((text: string) => {
-    clearTimeout(toastTimer.current);
-    setBubble({ kind: "toast", text });
-    toastTimer.current = setTimeout(() => setBubble((b) => (b?.kind === "toast" ? null : b)), 2400);
+  const setHudOpen = useCallback(
+    (open: boolean) => {
+      setHudOpenState(open);
+      if (open) {
+        waveHello();
+      } else {
+        setView("home");
+        setExpression((e) => (e === "thinking" ? "idle" : e));
+      }
+    },
+    [waveHello],
+  );
+
+  const registerExplain = useCallback((explain: Explainer) => {
+    const id = ++explainerId.current;
+    explainers.current.set(id, explain);
+    return () => {
+      explainers.current.delete(id);
+    };
   }, []);
-  useEffect(() => () => clearTimeout(toastTimer.current), []);
 
-  const bubbleRef = useRef(bubble);
-  bubbleRef.current = bubble;
-  const closeBubble = useCallback(() => {
-    if (bubbleRef.current?.kind === "greet") update({ greeted: true });
-    setBubble(null);
-  }, [update]);
+  const openExplain = useCallback(() => {
+    const latest = [...explainers.current.entries()].sort((a, b) => b[0] - a[0])[0]?.[1];
+    const items = (latest?.() ?? []).filter((item) => item.text.trim());
+    setExplainItems(items.length ? items : summarizePage(t));
+    setView("explain");
+    express("thinking", 0);
+  }, [t, express]);
 
-  const resetHints = useCallback(() => {
-    update({ dismissedHints: [] });
-    lastHintClosed.current = 0;
-    showToast(t.tipsReset);
-  }, [update, showToast, t]);
+  const closeExplain = useCallback(() => {
+    setView("home");
+    express("idle");
+  }, [express]);
 
   // ───────────────────────── Spotlight ─────────────────────────
 
@@ -267,19 +312,11 @@ export function MascotProvider({ locale, children }: Props) {
     (seen = true) => {
       const current = spotlightRef.current;
       if (!current) return;
-      if (current.kind === "hint") {
-        lastHintClosed.current = Date.now();
-        if (seen && current.hintId) dismissHint(current.hintId);
-      }
+      if (current.kind === "hint" && seen && current.hintId) dismissHint(current.hintId);
       setSpotlight(null);
       express("idle");
     },
     [dismissHint, express],
-  );
-
-  const nextStep = useCallback(
-    () => setSpotlight((s) => (s && s.index < s.steps.length - 1 ? { ...s, index: s.index + 1 } : s)),
-    [],
   );
 
   const runStepAction = useCallback(
@@ -290,23 +327,20 @@ export function MascotProvider({ locale, children }: Props) {
     [closeSpotlight],
   );
 
-  const refreshTour = useCallback(() => setTourAvailable(scanTour(t).length > 0), [t]);
+  const showItem = useCallback(
+    (item: ExplainItem) => {
+      const target = resolveTarget(item.target);
+      if (!target) return;
+      setHudOpen(false);
+      setSpotlight({ kind: "tour", steps: [{ target, text: item.text }], index: 0 });
+      express("pointing", 0);
+    },
+    [setHudOpen, express],
+  );
 
-  const startTour = useCallback(() => {
-    const steps = scanTour(t);
-    setHudOpen(false);
-    if (!steps.length) {
-      setAnnouncement(t.sosEmpty);
-      return;
-    }
-    setPendingHint(null);
-    if (bubbleRef.current) closeBubble();
-    setSpotlight({ kind: "tour", steps, index: 0 });
-    express("thinking", 0);
-  }, [t, express, closeBubble]);
-
-  // ─────────────────────── Proactive hints ───────────────────────
-  // Every gate lives here: mode, snooze, flow, cooldown, anti-repetition.
+  // ─────────────────────── Tips (never pushed) ───────────────────────
+  // The radar only prepares a tip. Guided mode raises a hand, discreet mode
+  // shows a dot, silent mode shows nothing; the tip opens when the user asks.
 
   const gate = useRef({ mode: stored.mode, isSnoozed, inFlow, hasSeenHint });
   gate.current = { mode: stored.mode, isSnoozed, inFlow, hasSeenHint };
@@ -315,34 +349,31 @@ export function MascotProvider({ locale, children }: Props) {
     (step: SpotStep | null, hintId: string) => {
       const g = gate.current;
       if (!step || g.hasSeenHint(hintId)) return;
-      if (g.mode === "silencieux" || g.isSnoozed || g.inFlow) return;
-      if (spotlightRef.current || Date.now() - lastHintClosed.current < RADAR.hintCooldownMs) return;
-      if (hostModalOpen()) return;
-      if (g.mode === "discret") {
-        // Glow amber and wait to be asked.
-        setPendingHint({ step, hintId });
-        express("pointing", 0);
-        return;
-      }
-      setHudOpen(false);
-      setSpotlight({ kind: "hint", steps: [step], index: 0, hintId });
-      express("pointing", 0);
+      if (g.mode === "silencieux" || g.isSnoozed || g.inFlow || hostModalOpen()) return;
+      setPendingHint({ step, hintId });
+      setAnnouncement(t.announce.tip);
     },
-    [express],
+    [t],
   );
 
   const pendingRef = useRef(pendingHint);
   pendingRef.current = pendingHint;
-  const revealPendingHint = useCallback(() => {
+
+  const showPendingTip = useCallback(() => {
     const pending = pendingRef.current;
     setPendingHint(null);
     setHudOpen(false);
     if (pending?.step.target.isConnected) {
       setSpotlight({ kind: "hint", steps: [pending.step], index: 0, hintId: pending.hintId });
-    } else {
-      express("idle");
+      express("pointing", 0);
     }
-  }, [express]);
+  }, [setHudOpen, express]);
+
+  const dismissPendingTip = useCallback(() => {
+    const pending = pendingRef.current;
+    if (pending) dismissHint(pending.hintId);
+    setPendingHint(null);
+  }, [dismissHint]);
 
   const offerFromElement = useCallback(
     (host: Element | null) => {
@@ -357,7 +388,7 @@ export function MascotProvider({ locale, children }: Props) {
   useBehavioralRadar({
     onHesitation: (field) => {
       recordFriction("hesitations");
-      if (!offerFromElement(closestHint(field))) express("thinking", 1800);
+      offerFromElement(closestHint(field));
     },
     onRageClick: (target, disabled) => {
       recordFriction("rageClicks");
@@ -365,8 +396,6 @@ export function MascotProvider({ locale, children }: Props) {
       const control = disabled ? target.closest(":disabled, [aria-disabled='true']") : null;
       if (control && isVisible(control)) {
         offerHint({ target: control, text: t.rageDisabled }, `${window.location.pathname}::disabled::${control.id || control.tagName}`);
-      } else {
-        express("thinking", 1600);
       }
     },
     onZeroResultsLoop: () => {
@@ -386,62 +415,70 @@ export function MascotProvider({ locale, children }: Props) {
     const g = gate.current;
     // Silent and snoozed mean zero animation; the announcement is enough.
     if (g.mode === "silencieux" || g.isSnoozed || spotlightRef.current) return;
-    express("celebrating", 1400);
-    showToast(t.saved);
-  }, [t, express, showToast]);
+    express("celebrating", 1600);
+  }, [t, express]);
 
   useEffect(() => {
     window.addEventListener(MASCOT_CELEBRATE_EVENT, celebrate);
     return () => window.removeEventListener(MASCOT_CELEBRATE_EVENT, celebrate);
   }, [celebrate]);
 
-  // ───────────────────── Context scanner (route changes) ─────────────────────
+  // ───────────────────── Route changes ─────────────────────
 
   useEffect(() => {
-    // Targets from the previous view are gone; start clean and rescan once it renders.
+    // Tips and highlights belong to the page they were found on.
     setSpotlight((s) => (s ? null : s));
     setPendingHint(null);
+    setView("home");
     setExpression((e) => (e === "pointing" || e === "thinking" ? "idle" : e));
-    const timer = setTimeout(refreshTour, 600);
-    return () => clearTimeout(timer);
-  }, [pathname, refreshTour]);
+  }, [pathname]);
 
-  // One-time hello on the first visit, once the page has settled (guided mode only).
+  // First visit: one wave hello, no popup.
   useEffect(() => {
-    if (!loaded || stored.greeted || stored.mode !== "guided" || isSnoozed) return;
+    if (!loaded || stored.greeted || stored.mode === "silencieux" || isSnoozed) return;
     const timer = setTimeout(() => {
-      if (spotlightRef.current || hudOpenRef.current || hostModalOpen()) return;
-      setBubble({ kind: "greet" });
-    }, 1400);
+      waveHello();
+      update({ greeted: true });
+    }, 1200);
     return () => clearTimeout(timer);
-  }, [loaded, stored.greeted, stored.mode, isSnoozed]);
+  }, [loaded, stored.greeted, stored.mode, isSnoozed, waveHello, update]);
 
-  // The bubble steps back whenever something more important takes the stage.
-  // Opening the menu also counts as having met VOIDY: its SOS replaces the hello's tour button.
-  useEffect(() => {
-    if (hudOpen || spotlight) closeBubble();
-  }, [hudOpen, spotlight, closeBubble]);
-
-  // Keyboard ergonomics: Alt+M toggles the HUD anywhere; Escape closes whatever VOIDY has open.
+  // Keyboard ergonomics: Alt+M toggles the panel anywhere; Escape closes whatever VOIDY has open.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // event.code is layout-independent, so Alt+M works on Arabic and AZERTY keyboards too.
       if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === "KeyM") {
-        // Behind a host modal the menu would open unseen and unreachable.
+        // Behind a host modal the panel would open unseen and unreachable.
         if (hostModalOpen()) return;
         event.preventDefault();
-        setHudOpen((open) => !open);
+        setHudOpen(!hudOpenRef.current);
       } else if (event.key === "Escape") {
         if (spotlightRef.current) closeSpotlight(true);
         else if (hudOpenRef.current) setHudOpen(false);
-        else closeBubble();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [closeSpotlight, closeBubble]);
+  }, [closeSpotlight, setHudOpen]);
 
-  const state: MascotState = stored.mode === "silencieux" || isSnoozed ? "sleeping" : expression;
+  const asleep = stored.mode === "silencieux" || isSnoozed;
+  const state: MascotState = asleep ? "sleeping" : spotlight ? "pointing" : expression;
+  const aura: Aura = asleep
+    ? "calm"
+    : state === "celebrating"
+      ? "success"
+      : spotlight?.kind === "hint" || (pendingHint && stored.mode === "guided")
+        ? "nudge"
+        : state === "thinking" || state === "pointing"
+          ? "active"
+          : "calm";
+  const gesture: Gesture = asleep
+    ? "none"
+    : wave && state === "idle"
+      ? "wave"
+      : pendingHint && stored.mode === "guided" && state === "idle"
+        ? "raise"
+        : "none";
 
   const value = useMemo<MascotContextValue>(
     () => ({
@@ -456,35 +493,34 @@ export function MascotProvider({ locale, children }: Props) {
       setComfortMode,
       hudOpen,
       setHudOpen,
+      view,
+      explainItems,
+      openExplain,
+      closeExplain,
+      showItem,
       state,
-      express,
-      hasSeenHint,
-      dismissHint,
+      aura,
+      gesture,
+      pendingHint,
+      showPendingTip,
+      dismissPendingTip,
       telemetry,
-      recordFriction,
       inFlow,
       initialPosition: stored.position,
       savePosition,
       spotlight,
-      nextStep,
       closeSpotlight,
       runStepAction,
-      tourAvailable,
-      refreshTour,
-      startTour,
-      pendingHint,
-      revealPendingHint,
-      triggerMascotCelebrate: celebrate,
-      bubble,
-      closeBubble,
       dismissedCount: stored.dismissedHints.length,
       resetHints,
+      triggerMascotCelebrate: celebrate,
+      registerExplain,
     }),
     [
-      t, stored, setMode, isSnoozed, snooze, wake, setComfortMode, hudOpen, state, express,
-      hasSeenHint, dismissHint, telemetry, recordFriction, inFlow, savePosition, spotlight, nextStep,
-      closeSpotlight, runStepAction, tourAvailable, refreshTour, startTour, pendingHint, revealPendingHint,
-      celebrate, bubble, closeBubble, resetHints,
+      t, stored, setMode, isSnoozed, snooze, wake, setComfortMode, hudOpen, setHudOpen, view, explainItems,
+      openExplain, closeExplain, showItem, state, aura, gesture, pendingHint, showPendingTip, dismissPendingTip,
+      telemetry, inFlow, savePosition, spotlight, closeSpotlight, runStepAction, resetHints, celebrate,
+      registerExplain,
     ],
   );
 
@@ -495,7 +531,6 @@ export function MascotProvider({ locale, children }: Props) {
         <div role="region" aria-label={t.name} lang={locale} dir={locale === "ar" ? "rtl" : "ltr"}>
           <SpatialSpotlight />
           <MascotAvatar />
-          <MascotBubble />
           <MascotHUD />
           <p aria-live="polite" className="sr-only">
             {announcement}

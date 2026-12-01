@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState, useTransition, type FormEvent } from "react";
 import { saveProfile } from "@/app/profile/actions";
+import { fill } from "@/lib/fill";
+import { useMascotExplain } from "@/components/mascot/MascotProvider";
 import { Field, FieldGroup } from "@/components/ui/field";
 import { buttonClass, inputClass, textareaClass } from "@/components/ui/styles";
 import type { Dictionary } from "@/i18n/dictionaries";
@@ -38,6 +40,19 @@ export function ProfileForm({ userId, profile, catalog, t }: Props) {
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState<ProfileError>();
   const [pending, startTransition] = useTransition();
+
+  // VOIDY explains the form as it stands right now: what is missing, how far along it is.
+  const tx = t.explain;
+  const missing = [!form.full_name.trim() && t.fullName, !form.role.trim() && t.role].filter(Boolean) as string[];
+  const offered = form.skills.filter((skill) => skill.skill_type === "offered").length;
+  useMascotExplain([
+    missing.length
+      ? { text: fill(tx.required, { list: missing.join(" · ") }), target: !form.full_name.trim() ? '[data-mascot-step="1"]' : "#profile-role" }
+      : { text: tx.requiredDone },
+    { text: fill(tx.formSkills, { offered, needed: form.skills.length - offered }), target: '[data-mascot-step="2"]' },
+    { text: fill(tx.availability, { status: t.status[form.availability_status] }), target: "[data-mascot-availability]" },
+    { text: profile ? tx.saveExisting : tx.saveNew, target: '[data-mascot-step="3"]' },
+  ]);
 
   const set = <K extends keyof ProfileInput>(key: K, value: ProfileInput[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -90,6 +105,7 @@ export function ProfileForm({ userId, profile, catalog, t }: Props) {
           required
           dir="auto"
           maxLength={80}
+          id="profile-role"
           data-mascot-hint={t.mascot.role}
           value={form.role}
           onChange={(event) => set("role", event.target.value)}

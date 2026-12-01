@@ -8,7 +8,7 @@ type Props = { value: Status; onChange: (status: Status) => void; t: Dictionary[
 export function AvailabilityField({ value, onChange, t }: Props) {
   return (
     <FieldGroup label={t.availability}>
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div data-mascot-availability className="grid gap-2 sm:grid-cols-3">
         {STATUSES.map((status) => (
           <label
             key={status}

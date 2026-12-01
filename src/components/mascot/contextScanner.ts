@@ -1,9 +1,8 @@
-import { MAX_TOUR_STEPS } from "./mascot.config";
 import type { MascotStrings } from "./mascot.strings";
-import { ATTR, type SpotStep } from "./mascot.types";
+import { ATTR, type ExplainItem, type SpotStep } from "./mascot.types";
 
 /** Elements VOIDY itself renders never become tour or hint targets. */
-const OWN = ".voidy, #voidy-hud, .voidy-spotlight";
+const OWN = ".voidy, #voidy-hud, .voidy-spotlight, .voidy-sheet";
 
 /** Rendered, not hidden from assistive tech, and not part of VOIDY. */
 export function isVisible(el: Element): boolean {
@@ -30,34 +29,49 @@ export function hintIdOf(el: Element, text: string): string {
   return el.getAttribute(ATTR.hintId) ?? `${window.location.pathname}::${text}`;
 }
 
-/**
- * The view's key actions for "SOS: Explain this view": tagged steps first
- * (data-mascot-step order), otherwise the page's semantic landmarks.
- */
-export function scanTour(t: MascotStrings): SpotStep[] {
-  const tagged = [...document.querySelectorAll(`[${ATTR.step}]`)]
-    .filter(isVisible)
-    .map((el) => ({ el, order: Number(el.getAttribute(ATTR.step)) || 0 }))
-    .sort((a, b) => a.order - b.order)
-    .flatMap(({ el }) => stepFrom(el) ?? []);
-  if (tagged.length) return tagged.slice(0, MAX_TOUR_STEPS);
+const clean = (text: string | null | undefined) => (text ?? "").replace(/\s+/g, " ").trim();
 
-  // No tags: explain what any page has in common.
-  const steps: SpotStep[] = [];
-  const search = [...document.querySelectorAll("input[type='search'], [role='search']")].find(isVisible);
-  if (search) steps.push({ target: search, text: t.fallback.search });
-  const form = [...document.querySelectorAll("main form")].find(isVisible);
-  if (form) {
-    const field = [...form.querySelectorAll("input:not([type='hidden']), textarea, select")].find(isVisible);
-    if (field) steps.push({ target: field, text: t.fallback.field });
-    const submit = [...form.querySelectorAll("button[type='submit'], button:not([type])")].find(isVisible);
-    if (submit) steps.push({ target: submit, text: t.fallback.submit });
-  }
-  if (!steps.length) {
-    const heading = [...document.querySelectorAll("main h1")].find(isVisible);
-    if (heading) steps.push({ target: heading, text: t.fallback.heading });
-  }
-  return steps.slice(0, MAX_TOUR_STEPS);
+/** The human name of a form field: its label, aria-label or placeholder. */
+function fieldName(el: Element): string {
+  const labelled = el.getAttribute("aria-label") || (el as HTMLInputElement).placeholder;
+  const label = el.closest("label") ?? (el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null);
+  const fromLabel = label ? clean([...label.childNodes].filter((n) => n !== el && !(n instanceof HTMLInputElement)).map((n) => n.textContent).join(" ")) : "";
+  return clean(fromLabel || labelled).slice(0, 40);
+}
+
+const list = (items: string[]) => [...new Set(items.filter(Boolean))].slice(0, 4).join(document.documentElement.lang === "ar" ? "، " : ", ");
+
+/**
+ * "Explain this page" for pages that did not register their own explanation:
+ * built from what is actually on screen (title, sections, fields, actions),
+ * never from canned text.
+ */
+export function summarizePage(t: MascotStrings): ExplainItem[] {
+  const main = document.querySelector("main") ?? document.body;
+  const items: ExplainItem[] = [];
+  const h1 = [...main.querySelectorAll("h1")].find(isVisible);
+  if (h1 && clean(h1.textContent)) items.push({ text: t.summary.heading(clean(h1.textContent)), target: h1 });
+
+  const sections = [...main.querySelectorAll("h2, h3")].filter(isVisible);
+  if (sections.length) items.push({ text: t.summary.sections(list(sections.map((h) => clean(h.textContent)))), target: sections[0] });
+
+  const fields = [...main.querySelectorAll("input:not([type='hidden']), textarea, select")].filter(isVisible);
+  const names = fields.map(fieldName).filter(Boolean);
+  if (names.length) items.push({ text: t.summary.fields(list(names)), target: fields[0] });
+
+  const actions = [...main.querySelectorAll("button[type='submit'], form button:not([type='button']), main > div a[href]")]
+    .filter(isVisible)
+    .map((el) => ({ el, label: clean(el.getAttribute("aria-label") || el.textContent) }))
+    .filter(({ label }) => label && label.length <= 40);
+  if (actions.length) items.push({ text: t.summary.actions(list(actions.map((a) => a.label))), target: actions[0].el });
+  return items;
+}
+
+/** Resolves an explain target to a visible element, if it is on screen now. */
+export function resolveTarget(target: ExplainItem["target"]): Element | null {
+  if (!target) return null;
+  const el = typeof target === "string" ? document.querySelector(target) : target;
+  return el && el.isConnected && isVisible(el) ? el : null;
 }
 
 /** Nearest hint for an element: its own, or one on an ancestor. */

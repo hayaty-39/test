@@ -1,10 +1,8 @@
 "use client";
 
-import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, type PointerEvent } from "react";
 import {
-  AURA_BY_STATE,
   GAZE_RADIUS,
   SPOT_GEOMETRY_EVENT,
   type Box,
@@ -15,16 +13,13 @@ import { useMascot } from "./MascotProvider";
 
 export const AVATAR_ID = "voidy-avatar";
 export const HUD_ID = "voidy-hud";
-/** Fired whenever VOIDY moves, so anchored UI (the speech bubble) can follow. */
-export const AVATAR_MOVED_EVENT = "voidy:moved";
 
-/** The sprite's own pixel grid: the SVG face layer is drawn in these units. */
-const SPRITE = { w: 174, h: 300 };
+/** VOIDY's drawing grid: the SVG character lives in these units. */
+const VIEW = { w: 120, h: 140 };
 const EYES = [
-  { x: 51.5, y: 76 },
-  { x: 100.9, y: 76.8 },
+  { x: 46, y: 63 },
+  { x: 74, y: 63 },
 ];
-const HEART = { x: 67.6, y: 157 };
 
 const EDGE = 16;
 const TOP_SAFE = 72; // below the sticky navbar
@@ -50,7 +45,7 @@ function freeSpot(
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const blockers = [...document.querySelectorAll(CONTROLS)]
-    .filter((el) => !el.closest(".voidy, #voidy-hud, .voidy-bubble, .voidy-spotlight"))
+    .filter((el) => !el.closest(".voidy, #voidy-hud, .voidy-spotlight"))
     .map((el) => el.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh);
   if (field) blockers.push(field);
@@ -78,7 +73,8 @@ const overlaps = (a: Box, b: Box, pad = 0) =>
  * Position and gaze are written straight to the DOM: no React re-renders.
  */
 export function MascotAvatar() {
-  const { t, state, mode, hudOpen, setHudOpen, initialPosition, savePosition, comfortMode } = useMascot();
+  const { t, state, aura, gesture, pendingHint, mode, hudOpen, setHudOpen, initialPosition, savePosition, comfortMode } =
+    useMascot();
   const wrapRef = useRef<HTMLDivElement>(null);
   /** Where VOIDY lives (saved). */
   const home = useRef<MascotPosition>({ x: 0, y: 0 });
@@ -97,7 +93,6 @@ export function MascotAvatar() {
     shown.current = next;
     el.toggleAttribute("data-traveling", travel);
     el.style.transform = `translate3d(${next.x}px, ${next.y}px, 0)`;
-    window.dispatchEvent(new Event(AVATAR_MOVED_EVENT));
   }, []);
 
   const clampToViewport = useCallback((next: MascotPosition): MascotPosition => {
@@ -191,12 +186,18 @@ export function MascotAvatar() {
       };
       const spot = candidates.find(fits);
       if (!spot) {
-        // Nowhere free nearby (small screens): stay home rather than cover anything.
+        // Nowhere free nearby (small screens): stay home rather than cover anything,
+        // but still point toward the target.
         if (away.current === "spot") goHome();
+        const toLeft = (hole.left + hole.right) / 2 < shown.current.x + w / 2;
+        el.dataset.point = toLeft ? "left" : "right";
         return;
       }
       const targetX = (hole.left + hole.right) / 2;
-      el.style.setProperty("--lean", targetX < spot.x + w / 2 ? "-7deg" : "7deg");
+      const toLeft = targetX < spot.x + w / 2;
+      el.style.setProperty("--lean", toLeft ? "-5deg" : "5deg");
+      // The arm on the target's side does the pointing.
+      el.dataset.point = toLeft ? "left" : "right";
       away.current = "spot";
       place(spot, true);
     };
@@ -278,15 +279,15 @@ export function MascotAvatar() {
     const update = () => {
       frame = 0;
       const width = el.offsetWidth;
-      const eyeX = shown.current.x + width * ((EYES[0].x + EYES[1].x) / 2 / SPRITE.w);
-      const eyeY = shown.current.y + el.offsetHeight * (EYES[0].y / SPRITE.h);
+      const eyeX = shown.current.x + width * ((EYES[0].x + EYES[1].x) / 2 / VIEW.w);
+      const eyeY = shown.current.y + el.offsetHeight * (EYES[0].y / VIEW.h);
       const dx = px - eyeX;
       const dy = py - eyeY;
       const dist = Math.hypot(dx, dy) || 1;
       // ±4px at most, kept proportional on small avatars so the eyes stay in their sockets.
       const radius = Math.min(GAZE_RADIUS, width * 0.05);
       const reach = Math.min(radius, (dist / 140) * radius);
-      const scale = SPRITE.w / width;
+      const scale = VIEW.w / width;
       el.style.setProperty("--eye-x", `${((dx / dist) * reach * scale).toFixed(2)}px`);
       el.style.setProperty("--eye-y", `${((dy / dist) * reach * scale).toFixed(2)}px`);
     };
@@ -370,15 +371,16 @@ export function MascotAvatar() {
       ref={wrapRef}
       className="voidy"
       data-state={state}
-      data-aura={AURA_BY_STATE[state]}
+      data-aura={aura}
+      data-gesture={gesture}
+      data-pending={pendingHint ? "" : undefined}
       data-mode={mode}
       style={{ visibility: "hidden" }}
-      onTransitionEnd={() => window.dispatchEvent(new Event(AVATAR_MOVED_EVENT))}
     >
       <button
         id={AVATAR_ID}
         type="button"
-        aria-label={`${hudOpen ? t.close : t.open} (Alt+M)`}
+        aria-label={`${hudOpen ? t.close : t.open} (Alt+M)${pendingHint ? ` · ${t.tipWaiting}` : ""}`}
         title={`${t.name} · ${t.drag}`}
         aria-expanded={hudOpen}
         aria-controls={HUD_ID}
@@ -389,79 +391,118 @@ export function MascotAvatar() {
         onClick={onClick}
         className="voidy-button"
       >
-        {silent ? <SleepingOrb /> : <Character />}
+        {silent ? <VoidyHead asleep className="voidy-orb" /> : <Character />}
+        {pendingHint && <span aria-hidden className="voidy-badge" />}
       </button>
     </div>
   );
 }
 
-const eyeArc = (x: number, y: number, up: boolean) => `M${x - 4.6} ${y + (up ? 1.6 : 0)}q4.6 ${up ? -4.4 : 3.4} 9.2 0`;
+const eyeArc = (x: number, y: number, up: boolean) => `M${x - 5} ${y + (up ? 1.5 : -0.5)}q5 ${up ? -5 : 4} 10 0`;
 
+/**
+ * An original, soft character drawn for SkillMap: a rounded body in the
+ * logo's teal → blue → violet, and an antenna whose bead is the status light.
+ * Arms sit behind the body and rotate from the shoulder, so they can wave,
+ * point and cheer without any bitmap.
+ */
 function Character() {
+  const id = useId().replace(/:/g, "");
   return (
     <span className="voidy-figure" aria-hidden>
       <span className="voidy-aura" />
       <span className="voidy-shadow" />
       <span className="voidy-lean">
         <span className="voidy-float">
-          <Image
-            src="/mascot/voidy.webp"
-            alt=""
-            width={SPRITE.w}
-            height={SPRITE.h}
-            unoptimized
-            draggable={false}
-            className="voidy-layer voidy-sprite"
-          />
-          <svg className="voidy-layer" viewBox={`0 0 ${SPRITE.w} ${SPRITE.h}`}>
+          <svg className="voidy-layer" viewBox={`0 0 ${VIEW.w} ${VIEW.h}`}>
             <defs>
-              <filter id="voidy-glow" filterUnits="userSpaceOnUse" x="30" y="120" width="76" height="76">
-                <feGaussianBlur stdDeviation="7" />
+              <linearGradient id={`${id}-body`} x1="0.1" y1="0" x2="0.9" y2="1">
+                <stop offset="0" stopColor="#3fd8cc" />
+                <stop offset="0.55" stopColor="#4f97f2" />
+                <stop offset="1" stopColor="#8b74ef" />
+              </linearGradient>
+              <linearGradient id={`${id}-limb`} x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor="#47b8e6" />
+                <stop offset="1" stopColor="#7a7cf0" />
+              </linearGradient>
+              <radialGradient id={`${id}-shine`} cx="0.34" cy="0.24" r="0.62">
+                <stop offset="0" stopColor="#fff" stopOpacity="0.6" />
+                <stop offset="1" stopColor="#fff" stopOpacity="0" />
+              </radialGradient>
+              <radialGradient id={`${id}-shade`} cx="0.5" cy="0.38" r="0.7">
+                <stop offset="0.62" stopColor="#2a2370" stopOpacity="0" />
+                <stop offset="1" stopColor="#2a2370" stopOpacity="0.28" />
+              </radialGradient>
+              <filter id={`${id}-glow`} filterUnits="userSpaceOnUse" x="50" y="-12" width="34" height="34">
+                <feGaussianBlur stdDeviation="3.2" />
               </filter>
             </defs>
 
-            {/* The glowing heart cupped in its hands: VOIDY's status light. */}
-            <circle className="voidy-halo" cx={HEART.x} cy={HEART.y} r="17" filter="url(#voidy-glow)" />
-            <path
-              className="voidy-heart"
-              transform={`translate(${HEART.x} ${HEART.y}) scale(1.35)`}
-              d="M0 7C-7 2-8.2-2.8-5.2-5C-3-6.6-1-5.6 0-3.6C1-5.6 3-6.6 5.2-5C8.2-2.8 7 2 0 7Z"
-            />
+            {/* Arms first: the body covers the shoulders, so a rotation reads as a real joint. */}
+            <g className="voidy-arm voidy-arm-l">
+              <path d="M25 74L14 97" stroke={`url(#${id}-limb)`} strokeWidth="11" strokeLinecap="round" />
+              <circle cx="13.6" cy="98" r="6.3" fill="#8fdcf0" />
+            </g>
+            <g className="voidy-arm voidy-arm-r">
+              <path d="M95 74L106 97" stroke={`url(#${id}-limb)`} strokeWidth="11" strokeLinecap="round" />
+              <circle cx="106.4" cy="98" r="6.3" fill="#8fdcf0" />
+            </g>
+
+            <ellipse cx="45" cy="123" rx="11.5" ry="6" fill="#6b61df" />
+            <ellipse cx="75" cy="123" rx="11.5" ry="6" fill="#6b61df" />
+
+            <path d="M60 22C86 22 101 42 101 70C101 101 84 122 60 122C36 122 19 101 19 70C19 42 34 22 60 22Z" fill={`url(#${id}-body)`} />
+            <path d="M60 22C86 22 101 42 101 70C101 101 84 122 60 122C36 122 19 101 19 70C19 42 34 22 60 22Z" fill={`url(#${id}-shade)`} />
+            <path d="M60 22C86 22 101 42 101 70C101 101 84 122 60 122C36 122 19 101 19 70C19 42 34 22 60 22Z" fill={`url(#${id}-shine)`} />
+            <ellipse cx="60" cy="97" rx="22" ry="16" fill="#fff" opacity="0.16" />
+
+            {/* Antenna: its bead is VOIDY's status light. */}
+            <path d="M60 24C60 16 62.5 11 66 7.5" stroke="#5a52d6" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+            <circle className="voidy-bead-glow" cx="67" cy="6.5" r="8" filter={`url(#${id}-glow)`} />
+            <circle className="voidy-bead" cx="67" cy="6.5" r="4.6" />
+
+            <ellipse cx="37" cy="75" rx="6.5" ry="3.6" fill="#ffa3c7" opacity="0.7" />
+            <ellipse cx="83" cy="75" rx="6.5" ry="3.6" fill="#ffa3c7" opacity="0.7" />
 
             <g className="voidy-eyes-open">
               <g className="voidy-gaze">
                 {EYES.map((eye) => (
                   <g key={eye.x} className="voidy-eye">
-                    <circle cx={eye.x} cy={eye.y} r="3.7" fill="#1d2133" />
-                    <circle cx={eye.x + 1.2} cy={eye.y - 1.2} r="1.15" fill="#fff" />
+                    <ellipse cx={eye.x} cy={eye.y} rx="4.6" ry="5.8" fill="#1c1a3a" />
+                    <circle cx={eye.x + 1.6} cy={eye.y - 2} r="1.7" fill="#fff" />
+                    <circle cx={eye.x - 1.3} cy={eye.y + 2} r="0.8" fill="#fff" opacity="0.8" />
                   </g>
                 ))}
               </g>
             </g>
-            <g className="voidy-eyes-closed" stroke="#2c3047" strokeWidth="2.2" strokeLinecap="round" fill="none">
+            <g className="voidy-eyes-closed" stroke="#1c1a3a" strokeWidth="2.2" strokeLinecap="round" fill="none">
               {EYES.map((eye) => (
                 <path key={eye.x} d={eyeArc(eye.x, eye.y, false)} />
               ))}
             </g>
-            <g className="voidy-eyes-happy" stroke="#2c3047" strokeWidth="2.2" strokeLinecap="round" fill="none">
+            <g className="voidy-eyes-happy" stroke="#1c1a3a" strokeWidth="2.2" strokeLinecap="round" fill="none">
               {EYES.map((eye) => (
                 <path key={eye.x} d={eyeArc(eye.x, eye.y, true)} />
               ))}
             </g>
 
-            <g className="voidy-thought" fill="#8a96c2">
-              <circle cx="134" cy="34" r="4" />
-              <circle cx="148" cy="21" r="5.2" />
-              <circle cx="163" cy="8" r="6.4" />
+            <path className="voidy-mouth" d="M54.5 77q5.5 4.6 11 0" stroke="#1c1a3a" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+            <path className="voidy-mouth-open" d="M53.5 76.5q6.5 10 13 0z" fill="#1c1a3a" />
+
+            <g className="voidy-thought" fill="#aab3ee">
+              <circle cx="94" cy="26" r="3" />
+              <circle cx="102" cy="17" r="4" />
+              <circle cx="112" cy="7" r="5" />
             </g>
-            <g className="voidy-zzz" fill="#8a96c2" fontFamily="ui-sans-serif, system-ui" fontWeight="700">
-              <text x="128" y="40" fontSize="20">z</text>
-              <text x="146" y="20" fontSize="14">z</text>
+            <g className="voidy-zzz" fill="#aab3ee" fontFamily="ui-sans-serif, system-ui" fontWeight="700">
+              <text x="86" y="30" fontSize="13">z</text>
+              <text x="97" y="17" fontSize="9">z</text>
             </g>
-            <g className="voidy-sparkles" fill="#2ec46e">
-              <path d="M18 64l2.4 6 6 2.4-6 2.4-2.4 6-2.4-6-6-2.4 6-2.4z" />
-              <path d="M156 58l1.8 4.6 4.6 1.8-4.6 1.8-1.8 4.6-1.8-4.6-4.6-1.8 4.6-1.8z" />
-              <path d="M150 150l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6z" />
+            {/* Celebration confetti in the logo's own colours. */}
+            <g className="voidy-sparkles">
+              <path fill="#fee504" d="M14 40l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" />
+              <path fill="#a3cd09" d="M108 44l1.6 4 4 1.6-4 1.6-1.6 4-1.6-4-4-1.6 4-1.6z" />
+              <path fill="#ed1024" d="M104 108l1.4 3.4 3.4 1.4-3.4 1.4-1.4 3.4-1.4-3.4-3.4-1.4 3.4-1.4z" />
             </g>
           </svg>
         </span>
@@ -470,32 +511,40 @@ function Character() {
   );
 }
 
-/** VOIDY's face in a circle: the silent-mode orb and the menu's header. */
+/** VOIDY's face in a circle: the silent-mode orb and the panel header. */
 export function VoidyHead({ asleep, className }: { asleep: boolean; className?: string }) {
-  const clip = `voidy-head-${useId().replace(/:/g, "")}`;
+  const id = useId().replace(/:/g, "");
   return (
-    <svg className={className} viewBox="17 6 140 140" aria-hidden>
+    <svg className={className} viewBox="0 0 80 80" aria-hidden>
       <defs>
-        <clipPath id={clip}>
-          <circle cx="87" cy="76" r="70" />
-        </clipPath>
+        <linearGradient id={`${id}-g`} x1="0.1" y1="0" x2="0.9" y2="1">
+          <stop offset="0" stopColor="#3fd8cc" />
+          <stop offset="0.55" stopColor="#4f97f2" />
+          <stop offset="1" stopColor="#8b74ef" />
+        </linearGradient>
+        <radialGradient id={`${id}-s`} cx="0.34" cy="0.26" r="0.6">
+          <stop offset="0" stopColor="#fff" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </radialGradient>
       </defs>
-      <circle cx="87" cy="76" r="70" fill="#9fe3d6" />
-      <image href="/mascot/voidy.webp" x="0" y="0" width={SPRITE.w} height={SPRITE.h} clipPath={`url(#${clip})`} />
+      <circle cx="40" cy="40" r="38" fill={`url(#${id}-g)`} />
+      <circle cx="40" cy="40" r="38" fill={`url(#${id}-s)`} />
+      <ellipse cx="25" cy="49" rx="5.5" ry="3" fill="#ff8fb3" opacity="0.55" />
+      <ellipse cx="55" cy="49" rx="5.5" ry="3" fill="#ff8fb3" opacity="0.55" />
       {asleep ? (
-        <g stroke="#2c3047" strokeWidth="4.5" strokeLinecap="round" fill="none">
-          {EYES.map((eye) => (
-            <path key={eye.x} d={`M${eye.x - 6} ${eye.y}q6 4.4 12 0`} />
-          ))}
+        <g stroke="#1c1a3a" strokeWidth="2.6" strokeLinecap="round" fill="none">
+          <path d="M26 40q5 4 10 0" />
+          <path d="M44 40q5 4 10 0" />
         </g>
       ) : (
-        EYES.map((eye) => <circle key={eye.x} cx={eye.x} cy={eye.y} r="4.6" fill="#1d2133" />)
+        <g fill="#1c1a3a">
+          <ellipse cx="31" cy="40" rx="4.4" ry="5.4" />
+          <ellipse cx="49" cy="40" rx="4.4" ry="5.4" />
+          <circle cx="32.6" cy="38" r="1.6" fill="#fff" />
+          <circle cx="50.6" cy="38" r="1.6" fill="#fff" />
+        </g>
       )}
+      <path d="M35 52q5 4 10 0" stroke="#1c1a3a" strokeWidth="2.2" strokeLinecap="round" fill="none" />
     </svg>
   );
-}
-
-/** Silent mode: a 40px orb showing VOIDY's sleeping face. No motion. */
-function SleepingOrb() {
-  return <VoidyHead asleep className="voidy-orb" />;
 }

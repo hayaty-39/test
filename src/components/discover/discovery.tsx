@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { reportMascotResults } from "@/components/mascot/useBehavioralRadar";
+import { useMascotExplain } from "@/components/mascot/MascotProvider";
 import { useMascotAction } from "@/components/mascot/useMascotAction";
 import { buttonClass } from "@/components/ui/styles";
 import { dictionaries, type Locale } from "@/i18n/dictionaries";
@@ -42,6 +43,35 @@ export function Discovery({ members, categories, selfId, hasProfile, locale }: P
   const update = useCallback((next: Partial<Filters>) => setFilters((prev) => ({ ...prev, ...next })), []);
   const clear = useCallback(() => setFilters(EMPTY_FILTERS), []);
   const filtering = isFiltering(filters);
+
+  // VOIDY's "Explain this page", from what is on screen right now.
+  const te = t.explain;
+  const separator = locale === "ar" ? "، " : ", ";
+  const activeFilters = [
+    filters.query.trim() && te.query(filters.query.trim()),
+    filters.role && roles.find((role) => role.value === filters.role)?.label,
+    filters.category,
+    filters.level && tp.levels[filters.level],
+    ...filters.statuses.map((status) => tp.status[status]),
+  ].filter(Boolean) as string[];
+  const self = members.find((member) => member.id === selfId);
+  const top = pulse.topSkills[0];
+  useMascotExplain(
+    members.length === 0
+      ? []
+      : [
+          filtering
+            ? { text: te.filtered(shown.length, members.length, activeFilters.join(separator)), target: '[data-mascot-step="3"]' }
+            : { text: te.overview(members.length), target: 'main p[aria-live="polite"]' },
+          top
+            ? { text: te.pulse(top.name, top.count, pulse.rareSkills.length, pulse.availablePercent), target: '[data-mascot-step="1"]' }
+            : { text: te.pulseEmpty, target: '[data-mascot-step="1"]' },
+          { text: te.search, target: 'input[type="search"]' },
+          self
+            ? { text: te.you(self.skills.filter((skill) => skill.skill_type === "offered").length) }
+            : { text: te.notYou, target: 'header a[href="/profile"]' },
+        ],
+  );
 
   // VOIDY: one-click reset, and result counts for its zero-result loop detector.
   useMascotAction("clear-filters", clear);

@@ -6,16 +6,12 @@ export type MascotState = (typeof MASCOT_STATES)[number];
 export const INTERVENTION_LEVELS = ["guided", "discret", "silencieux"] as const;
 export type InterventionLevel = (typeof INTERVENTION_LEVELS)[number];
 
-/** Semantic aura around the glowing heart. */
+/** Hand gestures layered on top of a state (arms are drawn separately). */
+export type Gesture = "none" | "wave" | "raise";
+
+/** Semantic colour of the antenna light and the soft aura behind VOIDY. */
 export type Aura = "calm" | "active" | "nudge" | "success";
 
-export const AURA_BY_STATE: Record<MascotState, Aura> = {
-  idle: "calm",
-  thinking: "active",
-  pointing: "nudge",
-  celebrating: "success",
-  sleeping: "calm",
-};
 
 export type MascotPosition = { x: number; y: number };
 
@@ -38,6 +34,13 @@ export type MascotStorage = {
 export type MascotTelemetry = { hesitations: number; rageClicks: number; zeroResults: number };
 export type FrictionKind = keyof MascotTelemetry;
 export const EMPTY_TELEMETRY: MascotTelemetry = { hesitations: 0, rageClicks: 0, zeroResults: 0 };
+
+/** One line of "Explain this page": live, page-specific text and what to highlight. */
+export type ExplainItem = {
+  text: string;
+  /** What "Show me" highlights: a CSS selector, or the element itself. */
+  target?: string | Element;
+};
 
 /** One highlighted element with its 1-line explanation and optional 1-click fix. */
 export type SpotStep = {

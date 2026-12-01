@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { logInWithProvider } from "@/app/auth/actions";
+import { MascotExplain } from "@/components/mascot/MascotExplain";
+import { fill } from "@/lib/fill";
 import { buttonClass } from "@/components/ui/styles";
 import type { Dictionary } from "@/i18n/dictionaries";
 import { enabledProviders } from "@/lib/oauth";
@@ -17,6 +19,14 @@ const PROVIDER_NAMES = { google: "Google", github: "GitHub" };
 export async function AuthShell({ t, mode, next, children }: Props) {
   const providers = await enabledProviders();
   const other = mode === "login" ? "signup" : "login";
+  // What VOIDY says here matches what is rendered: providers only when enabled.
+  const explain = [
+    { text: t.explain[mode], target: 'main form input[type="email"]' },
+    ...(providers.length
+      ? [{ text: fill(t.explain.providers, { names: providers.map((p) => PROVIDER_NAMES[p]).join(" / ") }), target: 'main button[name="provider"]' }]
+      : []),
+    { text: mode === "login" ? t.explain.toSignup : t.explain.toLogin, target: `main a[href="/${other}"]` },
+  ];
 
   return (
     <main className="mx-auto w-full max-w-sm px-6 py-16 md:py-24">
@@ -42,6 +52,7 @@ export async function AuthShell({ t, mode, next, children }: Props) {
           {t[mode].switchLink}
         </Link>
       </p>
+      <MascotExplain items={explain} />
     </main>
   );
 }

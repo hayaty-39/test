@@ -8,6 +8,10 @@ const en = {
   eyebrow: "Team talent map",
   headline: "See what your team can do.",
   lead: "Discover each other’s skills, find who can help, and form balanced teams.",
+  heroExplain: {
+    what: "SkillMap is a talent map for your team: everyone lists the skills they offer and the skills they need.",
+    join: "To join, create an account with “Sign up” at the top. The directory, team pulse and filters open after that.",
+  },
   nav: { login: "Log in", signup: "Sign up", profile: "My profile", logout: "Log out" },
   auth: {
     login: {
@@ -23,6 +27,13 @@ const en = {
       submit: "Create account",
       switchPrompt: "Already have an account?",
       switchLink: "Log in",
+    },
+    explain: {
+      login: "Log in with the email and password you signed up with.",
+      signup: "Create your account with an email and a password of at least 8 characters. Right after, you fill in your profile to appear on the map.",
+      providers: "Or continue with {names}: no password needed.",
+      toSignup: "No account yet? “Create an account” is at the bottom.",
+      toLogin: "Already registered? “Log in” is at the bottom.",
     },
     email: "Email",
     password: "Password",
@@ -91,6 +102,23 @@ const en = {
       save: "Save to appear on the talent map.",
       edit: "Update your skills, interests and availability here.",
     },
+    explain: {
+      card: "This is your public card as others see it: {name}, {role}, {status}.",
+      skills: "You offer {offered} skills and are looking for {needed}. Teammates find you through the skills you offer.",
+      missing: "To be found more easily, add: {list}.",
+      complete: "Your profile is complete.",
+      edit: "Change anything with “Edit profile”.",
+      missingBio: "a short bio",
+      missingInterests: "interests",
+      missingOffered: "skills you offer",
+      missingLinks: "a link",
+      required: "Still required: {list}.",
+      requiredDone: "Name and specialty are filled in.",
+      formSkills: "{offered} of 20 skills offered and {needed} of 20 needed. Pick a skill from the list, then set its level.",
+      availability: "Your availability is “{status}”. Others see it as a coloured dot on your card.",
+      saveNew: "When you are ready, save to appear on the talent map.",
+      saveExisting: "Save to update your card; nothing changes until you do.",
+    },
     loadError: "We could not load your profile.",
     retry: "Try again",
     errors: {
@@ -131,6 +159,19 @@ const en = {
     noMatchTitle: "No members match",
     noMatchBody: "Try fewer filters or a shorter search.",
     retry: "Try again",
+    explain: {
+      overview: (total: number) =>
+        `${total} ${total === 1 ? "member is" : "members are"} on the map. Each card shows a specialty, the top skills and availability.`,
+      filtered: (shown: number, total: number, summary: string) =>
+        `You are seeing ${shown} of ${total} members because of: ${summary}. “Clear filters” brings everyone back.`,
+      pulse: (top: string, count: number, rare: number, ready: number) =>
+        `Team pulse: ${top} is the most common skill (${count}), ${rare} ${rare === 1 ? "skill is" : "skills are"} rare, and ${ready}% of members are ready to collaborate. Tap a skill there to search for it.`,
+      pulseEmpty: "Team pulse fills in as people add skills to their profiles.",
+      search: "Search by name, specialty, skill or interest; results update as you type. The filters below narrow the list further.",
+      you: (offered: number) => `You are on the map with ${offered} ${offered === 1 ? "skill" : "skills"} offered; your card is marked “You”.`,
+      notYou: "You are not on the map yet: create your profile from “My profile” at the top.",
+      query: (q: string) => `search “${q}”`,
+    },
     mascot: {
       pulse: "Team pulse: the most common and rarest skills. Tap one to search for it.",
       search: "Type a name, specialty, skill or interest: results update instantly.",
@@ -174,6 +215,10 @@ const ar: Dictionary = {
   eyebrow: "خريطة مواهب الفريق",
   headline: "اكتشف ما يستطيع فريقك فعله.",
   lead: "تعرّفوا على مهارات بعضكم، واعثروا على من يساعدكم، وكوّنوا فرقًا متوازنة.",
+  heroExplain: {
+    what: "SkillMap خريطة مواهب لفريقك: كل شخص يضيف المهارات التي يقدّمها والمهارات التي يحتاجها.",
+    join: "للانضمام أنشئ حسابًا من «حساب جديد» في الأعلى، بعدها يُفتح لك دليل المواهب ونبض الفريق وعوامل التصفية.",
+  },
   nav: { login: "دخول", signup: "حساب جديد", profile: "ملفي", logout: "تسجيل الخروج" },
   auth: {
     login: {
@@ -189,6 +234,13 @@ const ar: Dictionary = {
       submit: "إنشاء الحساب",
       switchPrompt: "لديك حساب؟",
       switchLink: "سجّل الدخول",
+    },
+    explain: {
+      login: "سجّل الدخول بالبريد وكلمة المرور اللذين أنشأت بهما حسابك.",
+      signup: "أنشئ حسابك ببريد وكلمة مرور من 8 أحرف على الأقل، ثم تملأ ملفك لتظهر على الخريطة.",
+      providers: "أو تابع عبر {names} دون كلمة مرور.",
+      toSignup: "ليس لديك حساب؟ رابط «أنشئ حسابًا» في الأسفل.",
+      toLogin: "لديك حساب؟ رابط «سجّل الدخول» في الأسفل.",
     },
     email: "البريد الإلكتروني",
     password: "كلمة المرور",
@@ -253,6 +305,23 @@ const ar: Dictionary = {
       save: "احفظ لتظهر على خريطة المواهب.",
       edit: "حدّث مهاراتك واهتماماتك وحالة توفّرك من هنا.",
     },
+    explain: {
+      card: "هذه بطاقتك العامة كما يراها الآخرون: {name}، {role}، {status}.",
+      skills: "تقدّم {offered} مهارة وتبحث عن {needed}. يجدك زملاؤك من خلال المهارات التي تقدّمها.",
+      missing: "ليسهل العثور عليك أضف: {list}.",
+      complete: "ملفك مكتمل.",
+      edit: "عدّل أي شيء من «تعديل الملف».",
+      missingBio: "نبذة قصيرة",
+      missingInterests: "اهتمامات",
+      missingOffered: "مهارات تقدّمها",
+      missingLinks: "رابطًا",
+      required: "ما زال مطلوبًا: {list}.",
+      requiredDone: "الاسم والتخصص مكتملان.",
+      formSkills: "{offered} من 20 مهارة تقدّمها و{needed} من 20 تحتاجها. اختر مهارة من القائمة ثم حدّد مستواها.",
+      availability: "حالة توفّرك «{status}»، ويراها الآخرون نقطةً ملوّنة على بطاقتك.",
+      saveNew: "عندما تكون جاهزًا احفظ لتظهر على خريطة المواهب.",
+      saveExisting: "احفظ لتحديث بطاقتك؛ لا يتغيّر شيء قبل الحفظ.",
+    },
     loadError: "تعذّر تحميل ملفك.",
     retry: "إعادة المحاولة",
     errors: {
@@ -293,6 +362,19 @@ const ar: Dictionary = {
     noMatchTitle: "لا يوجد أعضاء مطابقون",
     noMatchBody: "جرّب عوامل تصفية أقل أو بحثًا أقصر.",
     retry: "إعادة المحاولة",
+    explain: {
+      overview: (total: number) =>
+        `على الخريطة ${arMembers(total)}. كل بطاقة تعرض التخصص وأبرز المهارات وحالة التوفّر.`,
+      filtered: (shown: number, total: number, summary: string) =>
+        `تعرض ${shown} من أصل ${total} بسبب: ${summary}. يعيد «مسح التصفية» الجميع.`,
+      pulse: (top: string, count: number, rare: number, ready: number) =>
+        `نبض الفريق: ${top} أكثر مهارة انتشارًا (${count})، و${rare} مهارة نادرة، و${ready}% من الأعضاء جاهزون للتعاون. اضغط على أي مهارة هناك للبحث عنها.`,
+      pulseEmpty: "يمتلئ نبض الفريق كلما أضاف الأعضاء مهاراتهم.",
+      search: "ابحث بالاسم أو التخصص أو المهارة أو الاهتمام؛ تتحدّث النتائج أثناء الكتابة. وعوامل التصفية أسفله تضيّق القائمة أكثر.",
+      you: (offered: number) => `أنت على الخريطة وتقدّم ${offered} مهارة، وبطاقتك مُعلَّمة بـ«أنت».`,
+      notYou: "لست على الخريطة بعد: أنشئ ملفك من «ملفي» في الأعلى.",
+      query: (q: string) => `البحث «${q}»`,
+    },
     mascot: {
       pulse: "نبض الفريق: المهارات الأكثر انتشارًا والأندر. اضغط على أي مهارة للبحث عنها.",
       search: "اكتب اسمًا أو تخصصًا أو مهارة أو اهتمامًا: تتحدّث النتائج فورًا.",

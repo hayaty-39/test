@@ -1,6 +1,5 @@
 "use client";
 
-import { ArrowRight, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { SPOT_GEOMETRY_EVENT, type Box, type SpotGeometry } from "./mascot.types";
 import { useMascot } from "./MascotProvider";
@@ -20,12 +19,11 @@ const emit = (geometry: SpotGeometry) =>
  * The dim layer never takes pointer events: the page stays fully usable.
  */
 export function SpatialSpotlight() {
-  const { spotlight, nextStep, closeSpotlight, runStepAction, t } = useMascot();
+  const { spotlight, closeSpotlight, runStepAction, t } = useMascot();
   const holeRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const primaryRef = useRef<HTMLButtonElement>(null);
   const step = spotlight ? spotlight.steps[spotlight.index] : null;
-  const last = spotlight ? spotlight.index === spotlight.steps.length - 1 : false;
 
   useLayoutEffect(() => {
     if (!step) return;
@@ -113,13 +111,12 @@ export function SpatialSpotlight() {
     };
   }, [step, spotlight?.kind, closeSpotlight]);
 
-  // The SOS tour is user-initiated, so it may take focus; proactive hints never steal it.
+  // Every highlight is now opened by the user, so the card may take focus.
   useEffect(() => {
-    if (spotlight?.kind === "tour") primaryRef.current?.focus({ preventScroll: true });
-  }, [spotlight?.kind, spotlight?.index]);
+    if (spotlight) primaryRef.current?.focus({ preventScroll: true });
+  }, [spotlight]);
 
   if (!spotlight || !step) return null;
-  const tour = spotlight.kind === "tour";
 
   return (
     <div className="voidy-spotlight" data-kind={spotlight.kind}>
@@ -136,53 +133,29 @@ export function SpatialSpotlight() {
           <p aria-live="polite" dir="auto" className="flex-1 text-sm leading-snug">
             {step.text}
           </p>
-          {/* On the tour's last step "Got it" already closes it: no second close button. */}
-          {!(tour && last) && (
+        </div>
+        {/* One way out ("Got it", or Esc); an optional 1-click fix beside it. */}
+        <div className="flex flex-wrap justify-end gap-2">
+          {step.action && (
+            <button
+              type="button"
+              onClick={() => runStepAction(step)}
+              className="inline-flex h-9 cursor-pointer items-center rounded-button bg-ink px-3 text-caption whitespace-nowrap text-canvas hover:opacity-85"
+            >
+              {step.actionLabel ?? t.doIt}
+            </button>
+          )}
           <button
+            ref={primaryRef}
             type="button"
             onClick={() => closeSpotlight(true)}
-            aria-label={t.dismiss}
-            title={`${t.dismiss} (Esc)`}
-            className="-m-1 grid size-7 shrink-0 cursor-pointer place-items-center rounded-button text-ink-muted hover:text-ink"
+            className={`inline-flex h-9 cursor-pointer items-center rounded-button px-3 text-caption whitespace-nowrap ${
+              step.action ? "text-ink-body shadow-ring hover:text-ink" : "bg-ink text-canvas hover:opacity-85"
+            }`}
           >
-            <X aria-hidden size={14} />
+            {t.done}
           </button>
-          )}
         </div>
-
-        {(tour || step.action) && (
-          <div className="flex items-center justify-between gap-2">
-            {/* Numbers read left to right in both languages ("1 / 3", never "3 / 1"). */}
-            <span dir="ltr" className="font-mono text-eyebrow text-ink-muted">
-              {tour ? t.stepOf(spotlight.index + 1, spotlight.steps.length) : ""}
-            </span>
-            <div className="flex gap-2">
-              {step.action && (
-                <button
-                  ref={tour ? undefined : primaryRef}
-                  type="button"
-                  onClick={() => runStepAction(step)}
-                  className="inline-flex h-8 cursor-pointer items-center rounded-button bg-ink px-3 text-caption text-canvas hover:opacity-85"
-                >
-                  {step.actionLabel ?? t.doIt}
-                </button>
-              )}
-              {tour && (
-                <button
-                  ref={primaryRef}
-                  type="button"
-                  onClick={last ? () => closeSpotlight(false) : nextStep}
-                  className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-button px-3 text-caption ${
-                    step.action ? "text-ink-body shadow-ring hover:text-ink" : "bg-ink text-canvas hover:opacity-85"
-                  }`}
-                >
-                  {last ? t.done : t.next}
-                  {!last && <ArrowRight aria-hidden size={12} className="rtl:-scale-x-100" />}
-                </button>
-              )}
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );

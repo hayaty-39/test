@@ -129,7 +129,9 @@
 
 /* ───────────────────────── VOIDY companion ─────────────────────────
    Position and gaze arrive as inline transform / CSS variables, so only
-   compositor-friendly properties animate here. */
+   compositor-friendly properties animate here. Every motion is slow and
+   small, and all of it stops under reduced motion, silent mode or comfort
+   reading. */
 
 .voidy {
   /* Physical on purpose: drag coordinates are viewport px in both directions. */
@@ -140,20 +142,21 @@
   --eye-x: 0px;
   --eye-y: 0px;
   --lean: 0deg;
-  --aura: rgb(255 228 190 / 0.55);
-  --core: #fffaf3;
-  --glow: #ffc27a;
+  /* Antenna light and aura, from the SkillMap logo palette. */
+  --bead: #fee504;
+  --aura: rgb(2 176 176 / 0.18);
   will-change: transform;
 }
-/* Walking to a spotlight, back home, or to the nearest edge after a drop. */
-.voidy[data-traveling] { transition: transform 520ms cubic-bezier(0.34, 1.3, 0.5, 1); }
+/* Walking to a highlight, back home, or to the nearest edge after a drop. */
+.voidy[data-traveling] { transition: transform 560ms cubic-bezier(0.34, 1.25, 0.5, 1); }
 
-.voidy[data-aura="active"] { --aura: rgb(96 165 250 / 0.45); --core: #eef6ff; --glow: #5aa2ff; }
-.voidy[data-aura="nudge"] { --aura: rgb(245 176 50 / 0.5); --core: #fff6e0; --glow: #f5a623; }
-.voidy[data-aura="success"] { --aura: rgb(46 196 110 / 0.5); --core: #effff4; --glow: #2ec46e; }
-.voidy[data-mode="discret"] { --aura-strength: 0.6; }
+.voidy[data-aura="active"] { --bead: #4aa3ff; --aura: rgb(1 98 211 / 0.22); }
+.voidy[data-aura="nudge"] { --bead: #ffb020; --aura: rgb(255 176 32 / 0.26); }
+.voidy[data-aura="success"] { --bead: #a3cd09; --aura: rgb(163 205 9 / 0.3); }
+.voidy[data-state="sleeping"] { --bead: #b9b6e8; --aura: transparent; }
 
 .voidy-button {
+  position: relative;
   display: block;
   cursor: grab;
   touch-action: none;
@@ -164,35 +167,33 @@
 }
 .voidy[data-dragging] .voidy-button { cursor: grabbing; }
 
-/* Sprite aspect 174 × 300. */
+/* Drawing aspect 120 × 140. */
 .voidy-figure {
   position: relative;
   display: block;
-  width: 58px;
-  height: 100px;
+  width: 64px;
+  height: 75px;
 }
 @media (max-width: 640px) {
-  .voidy-figure { width: 46px; height: 79px; }
+  .voidy-figure { width: 54px; height: 63px; }
 }
 
 .voidy-aura {
   position: absolute;
-  inset: 22% -30% 4%;
+  inset: 10% -22% -4%;
   border-radius: 50%;
   background: radial-gradient(closest-side, var(--aura), transparent);
-  opacity: var(--aura-strength, 1);
-  transition: background 400ms ease;
+  transition: background 500ms ease;
 }
 
-/* Grounds the figure; shrinks as it hops. */
 .voidy-shadow {
   position: absolute;
-  left: 12%;
-  right: 12%;
-  bottom: -3px;
+  left: 18%;
+  right: 18%;
+  bottom: -4px;
   height: 7px;
   border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(0 0 0 / 0.22), transparent);
+  background: radial-gradient(closest-side, rgb(30 20 90 / 0.22), transparent);
 }
 
 .voidy-lean {
@@ -200,7 +201,7 @@
   inset: 0;
   transform: rotate(var(--lean));
   transform-origin: 50% 100%;
-  transition: transform 360ms cubic-bezier(0.34, 1.4, 0.5, 1);
+  transition: transform 420ms cubic-bezier(0.34, 1.3, 0.5, 1);
 }
 
 .voidy-float,
@@ -211,94 +212,105 @@
   height: 100%;
   overflow: visible;
 }
-.voidy-sprite {
-  object-fit: contain;
-  pointer-events: none;
-  -webkit-user-drag: none;
-}
 
-.voidy-heart { fill: var(--core); stroke: var(--glow); stroke-width: 0.9; stroke-opacity: 0.55; transition: fill 300ms ease, stroke 300ms ease; }
-.voidy-halo { fill: var(--glow); opacity: 0.85; transform-box: fill-box; transform-origin: center; transition: fill 300ms ease; }
+.voidy-bead { fill: var(--bead); transition: fill 400ms ease; }
+.voidy-bead-glow { fill: var(--bead); opacity: 0.7; transition: fill 400ms ease; }
 
 .voidy-gaze {
   transform: translate(var(--eye-x), var(--eye-y));
-  transition: transform 90ms linear;
+  transition: transform 110ms linear;
 }
 .voidy-eye { transform-box: fill-box; transform-origin: center; }
 
-/* State faces: one SVG, parts shown per state. */
+/* Arms rotate from the shoulder (drawing units). */
+.voidy-arm { transition: transform 420ms cubic-bezier(0.34, 1.3, 0.5, 1); }
+.voidy-arm-l { transform-origin: 25px 74px; }
+.voidy-arm-r { transform-origin: 95px 74px; }
+
+/* Raised arms angle outward so they clear the body they sit behind. */
+.voidy[data-gesture="wave"] .voidy-arm-r { transform: rotate(-122deg); animation: voidy-wave 0.6s ease-in-out 3; }
+.voidy[data-gesture="raise"] .voidy-arm-r { transform: rotate(-126deg); animation: voidy-raise 2.8s ease-in-out infinite; }
+.voidy[data-state="pointing"][data-point="right"] .voidy-arm-r { transform: rotate(-78deg); }
+.voidy[data-state="pointing"][data-point="left"] .voidy-arm-l { transform: rotate(78deg); }
+.voidy[data-state="celebrating"] .voidy-arm-l { transform: rotate(124deg); }
+.voidy[data-state="celebrating"] .voidy-arm-r { transform: rotate(-124deg); }
+.voidy[data-state="thinking"] .voidy-arm-r { transform: rotate(-128deg); animation: voidy-scratch 1.8s ease-in-out infinite; }
+
+/* Faces per state. */
 .voidy-eyes-closed,
 .voidy-eyes-happy,
+.voidy-mouth-open,
 .voidy-thought,
 .voidy-zzz,
 .voidy-sparkles { display: none; }
 
 .voidy[data-state="sleeping"] .voidy-eyes-open,
-.voidy[data-state="celebrating"] .voidy-eyes-open { display: none; }
+.voidy[data-state="celebrating"] .voidy-eyes-open,
+.voidy[data-state="celebrating"] .voidy-mouth { display: none; }
 .voidy[data-state="sleeping"] .voidy-eyes-closed,
 .voidy[data-state="sleeping"] .voidy-zzz,
 .voidy[data-state="celebrating"] .voidy-eyes-happy,
+.voidy[data-state="celebrating"] .voidy-mouth-open,
 .voidy[data-state="celebrating"] .voidy-sparkles,
 .voidy[data-state="thinking"] .voidy-thought { display: inline; }
+.voidy[data-state="thinking"] .voidy-gaze { transform: translate(2px, -3px); }
 
-.voidy[data-state="thinking"] .voidy-gaze { transform: translate(3px, -4px); }
-.voidy[data-state="sleeping"] .voidy-halo { opacity: 0.3; }
-.voidy[data-state="sleeping"] .voidy-aura { opacity: 0.35; }
-
-/* Motion: calm by default, never in silent/comfort/reduced-motion. */
-@keyframes voidy-float { 50% { transform: translateY(-3px); } }
-@keyframes voidy-breathe { 50% { transform: scale(1.015, 0.99); } }
-@keyframes voidy-pulse { 50% { opacity: 0.5; transform: scale(0.9); } }
-@keyframes voidy-blink { 0%, 93%, 100% { transform: scaleY(1); } 95.5% { transform: scaleY(0.1); } }
-@keyframes voidy-jump {
-  0%, 100% { transform: translateY(0); }
-  30% { transform: translateY(-12px) scale(0.97, 1.04); }
-  55% { transform: translateY(0) scale(1.04, 0.96); }
+/* A tip is waiting (guided and discreet): one small, still dot. */
+.voidy-badge {
+  position: absolute;
+  top: 2px;
+  inset-inline-end: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: #ffb020;
+  box-shadow: 0 0 0 2px var(--canvas);
 }
-@keyframes voidy-shadow-hop { 30% { transform: scale(0.7); opacity: 0.5; } }
+
+@keyframes voidy-float { 50% { transform: translateY(-2.5px); } }
+@keyframes voidy-breathe { 50% { transform: scale(1.012, 0.99); } }
+@keyframes voidy-glow { 50% { opacity: 0.35; } }
+@keyframes voidy-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(0.12); } }
+@keyframes voidy-wave { 0%, 100% { transform: rotate(-122deg); } 50% { transform: rotate(-96deg); } }
+@keyframes voidy-raise { 0%, 80%, 100% { transform: rotate(-126deg); } 88% { transform: rotate(-110deg); } }
+@keyframes voidy-scratch { 50% { transform: rotate(-116deg); } }
+@keyframes voidy-cheer {
+  0%, 100% { transform: translateY(0); }
+  35% { transform: translateY(-9px); }
+  60% { transform: translateY(0) scale(1.03, 0.97); }
+}
 @keyframes voidy-sparkle { 0% { opacity: 0; transform: scale(0.3); } 40% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: scale(0.8); } }
 @keyframes voidy-zzz { 50% { transform: translate(1px, -2px); opacity: 0.6; } }
-@keyframes voidy-nudge { 50% { transform: rotate(calc(var(--lean) * 1.6)); } }
 
-.voidy[data-state="idle"] .voidy-float { animation: voidy-float 3.4s ease-in-out infinite; }
-.voidy[data-state="pointing"] .voidy-lean { animation: voidy-nudge 1.4s ease-in-out infinite; }
-.voidy[data-state="thinking"] .voidy-float { animation: voidy-float 5s ease-in-out infinite; }
-.voidy[data-state="sleeping"] .voidy-float { transform-origin: 50% 100%; animation: voidy-breathe 5s ease-in-out infinite; }
-.voidy[data-state="celebrating"] .voidy-float { animation: voidy-jump 620ms cubic-bezier(0.3, 0, 0.3, 1) 2; }
-.voidy[data-state="celebrating"] .voidy-shadow { animation: voidy-shadow-hop 620ms cubic-bezier(0.3, 0, 0.3, 1) 2; }
-.voidy[data-state="celebrating"] .voidy-sparkles path { transform-box: fill-box; transform-origin: center; animation: voidy-sparkle 1.2s ease-out both; }
-.voidy[data-state="celebrating"] .voidy-sparkles path:nth-child(2) { animation-delay: 150ms; }
-.voidy[data-state="celebrating"] .voidy-sparkles path:nth-child(3) { animation-delay: 300ms; }
-.voidy:not([data-state="sleeping"]):not([data-state="celebrating"]) .voidy-eye { animation: voidy-blink 5.2s ease-in-out infinite; }
-.voidy-eye:last-child { animation-delay: 40ms; }
-.voidy-halo { animation: voidy-pulse 2.8s ease-in-out infinite; }
-.voidy-zzz { animation: voidy-zzz 2.4s ease-in-out infinite; }
+.voidy[data-state="idle"] .voidy-float,
+.voidy[data-state="pointing"] .voidy-float { animation: voidy-float 4s ease-in-out infinite; }
+.voidy[data-state="thinking"] .voidy-float { animation: voidy-float 5.5s ease-in-out infinite; }
+.voidy[data-state="sleeping"] .voidy-float { transform-origin: 50% 100%; animation: voidy-breathe 5.5s ease-in-out infinite; }
+.voidy[data-state="celebrating"] .voidy-float { animation: voidy-cheer 700ms cubic-bezier(0.3, 0, 0.3, 1) 2; }
+.voidy[data-state="celebrating"] .voidy-sparkles path { transform-box: fill-box; transform-origin: center; animation: voidy-sparkle 1.3s ease-out both; }
+.voidy[data-state="celebrating"] .voidy-sparkles path:nth-child(2) { animation-delay: 160ms; }
+.voidy[data-state="celebrating"] .voidy-sparkles path:nth-child(3) { animation-delay: 320ms; }
+.voidy:not([data-state="sleeping"]):not([data-state="celebrating"]) .voidy-eye { animation: voidy-blink 5.6s ease-in-out infinite; }
+.voidy-bead-glow { animation: voidy-glow 3.2s ease-in-out infinite; }
+.voidy-zzz { animation: voidy-zzz 2.6s ease-in-out infinite; }
 .voidy[data-dragging] .voidy-float { animation-play-state: paused; }
 
-.voidy-orb { display: block; width: 40px; height: 40px; border-radius: 9999px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.06); }
+.voidy-orb { display: block; width: 40px; height: 40px; border-radius: 9999px; }
 .voidy-button:focus-visible { outline-offset: 4px; }
 
+/* Calm is the default; no motion at all when the user asks for less. */
 @media (prefers-reduced-motion: reduce) {
   .voidy,
   .voidy *,
   .voidy-hud,
-  .voidy-bubble { animation: none !important; transition: none !important; }
+  .voidy-spotlight * { animation: none !important; transition: none !important; }
 }
 .voidy[data-mode="silencieux"],
 .voidy[data-mode="silencieux"] *,
 .mascot-a11y-mode .voidy,
 .mascot-a11y-mode .voidy * { animation: none !important; transition: none !important; }
-
-/* Speech bubble (greeting, quick reactions), anchored to VOIDY. */
-.voidy-bubble {
-  position: fixed;
-  top: 0;
-  left: 0;
-  z-index: 9998;
-  transform: translate3d(var(--bx, 0px), var(--by, 0px), 0);
-  animation: voidy-bubble-in 220ms cubic-bezier(0.34, 1.4, 0.5, 1);
-}
-@keyframes voidy-bubble-in { from { opacity: 0; transform: translate3d(var(--bx), calc(var(--by) + 6px), 0) scale(0.96); } }
+/* Discreet mode signals with the dot only: no raised hand. */
+.voidy[data-mode="discret"] .voidy-arm { animation: none; }
 
 /* Spatial spotlight: z-index 9990, under VOIDY (9999). The dim is the hole's
    huge box-shadow, which is never hit-tested, so the page stays clickable. */
